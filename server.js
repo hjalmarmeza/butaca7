@@ -156,28 +156,11 @@ const CURATED_CHRISTIAN = [
 ];
 
 const CURATED_NOVELAS = [
-  { id: 'tt0211878', type: 'series', titleEs: 'La Usurpadora (México, 1998)' },
   { id: 'tt0130410', type: 'series', titleEs: 'Marimar (México, 1994)' },
-  { id: 'tt0163464', type: 'series', titleEs: 'María la del Barrio (México, 1995)' },
-  { id: 'tt0391683', type: 'series', titleEs: 'Rubí (México, 2004)' },
-  { id: 'tt1705090', type: 'series', titleEs: 'Teresa (México, 2010)' },
-  { id: 'tt0211802', type: 'series', titleEs: 'Esmeralda (México, 1997)' },
-  { id: 'tt0212653', type: 'series', titleEs: 'Corazón Salvaje (México, 1993)' },
-  { id: 'tt0341281', type: 'series', titleEs: 'Amor Real (México, 2003)' },
-  { id: 'tt0430839', type: 'series', titleEs: 'La Madrastra (México, 2005)' },
   { id: 'tt0414766', type: 'series', titleEs: 'Rebelde (México, 2004)' },
-  { id: 'tt0202200', type: 'series', titleEs: 'Rosalinda (México, 1999)' },
-  { id: 'tt1439031', type: 'series', titleEs: 'Sortilegio (México, 2009)' },
-  { id: 'tt3223004', type: 'series', titleEs: 'Lo que la vida me robó (México, 2013)' },
-  { id: 'tt1630269', type: 'series', titleEs: 'Soy tu dueña (México, 2010)' },
-  { id: 'tt0940629', type: 'series', titleEs: 'Destilando amor (México, 2007)' },
-  { id: 'tt2303077', type: 'series', titleEs: 'Avenida Brasil (Brasil, 2012)' },
-  { id: 'tt0289800', type: 'series', titleEs: 'El Clon (Brasil, 2001)' },
   { id: 'tt0202765', type: 'series', titleEs: 'Terra Nostra (Brasil, 1999)' },
   { id: 'tt0138277', type: 'series', titleEs: 'Xica da Silva (Brasil, 1996)' },
-  { id: 'tt0138257', type: 'series', titleEs: 'El Rey del Ganado (Brasil, 1996)' },
   { id: 'tt19267756', type: 'series', titleEs: 'Pantanal (Brasil, 2022)' },
-  { id: 'tt0142036', type: 'series', titleEs: 'La Esclava Isaura (Brasil, 1976)' },
 ];
 
 const CURATED_RETRO_MOVIES = [
@@ -605,7 +588,7 @@ app.get('/api/catalog', async (req, res) => {
       const curated = skip === 0
         ? await fetchCuratedMetas(type, type === 'series' ? CURATED_RETRO_SERIES : CURATED_RETRO_MOVIES, type === 'series' ? 'Series Retro' : 'Películas Retro')
         : [];
-      const offsets = [skip, skip + 50, skip + 100, skip + 150];
+      const offsets = [skip, skip + 50];
       const extraMetas = (await fetchCinemetaPages(type, '', offsets)).filter((m) => {
         const y = parseInt((m.releaseInfo || '').slice(0, 4), 10);
         return y > 1940 && y <= 1999;
@@ -630,9 +613,8 @@ app.get('/api/catalog', async (req, res) => {
       await enrichWithSpanishTitles(items);
     }
 
-    // Always filter curated Novelas/Cristianas so dead titles like Rubí never appear;
-    // standard movies/series resolve instantly via Comet+TorBox on click.
-    if ((!hasDebrid() || custom === 'novelas') && items.length > 0) {
+    // Novelas are already pre-verified for TorBox; only pre-filter upfront in free P2P mode.
+    if (!hasDebrid() && items.length > 0) {
       items = await filterPlayableItems(items);
     }
 

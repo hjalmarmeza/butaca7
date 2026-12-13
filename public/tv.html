@@ -1242,12 +1242,17 @@
     });
 
     async function fetchCategory(cat, skip = 0) {
-      const params = new URLSearchParams({ skip: String(skip), type: cat.type || 'movie' });
-      if (cat.genre) params.set('genre', cat.genre);
-      if (cat.custom) params.set('custom', cat.custom);
-      const res = await fetch(`/api/catalog?${params.toString()}`);
-      const data = await res.json();
-      return data.items || [];
+      try {
+        const params = new URLSearchParams({ skip: String(skip), type: cat.type || 'movie' });
+        if (cat.genre) params.set('genre', cat.genre);
+        if (cat.custom) params.set('custom', cat.custom);
+        const res = await fetch(`/api/catalog?${params.toString()}`);
+        if (!res.ok) return [];
+        const data = await res.json();
+        return data.items || [];
+      } catch {
+        return [];
+      }
     }
 
     async function loadCatalog() {
@@ -1286,7 +1291,7 @@
           });
           if (!uniqueItems.length) return;
 
-          let currentSkip = cat.custom === 'retro' ? 200 : 100;
+          let currentSkip = cat.custom === 'retro' ? 100 : 100;
           let isLoadingMore = false;
 
           const row = document.createElement('section');
@@ -1308,7 +1313,7 @@
             isLoadingMore = true;
             btnMore.textContent = 'Cargando...';
             const more = await fetchCategory(cat, currentSkip);
-            currentSkip += cat.custom === 'retro' ? 200 : 50;
+            currentSkip += 100;
             more.forEach((item) => {
               if (!globalSeen.has(item.id)) {
                 globalSeen.add(item.id);
