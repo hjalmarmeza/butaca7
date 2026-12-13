@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: butaca7
+    runtime: docker
+    plan: free
+    envVars:
+      - key: TORBOX_API_KEY
+        sync: false
+      - key: REAL_DEBRID_TOKEN
+        sync: false

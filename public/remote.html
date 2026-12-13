@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Butaca 7 • Mando</title>
+  <style>
+    :root {
+      --bg: #08090d;
+      --surface: #141824;
+      --accent: #e50914;
+      --text: #f5f7fa;
+      --muted: #9aa3b2;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      padding: 16px;
+      padding-bottom: 40px;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+    }
+    .brand { font-size: 20px; font-weight: 800; }
+    .brand span { color: var(--accent); }
+    .status {
+      font-size: 12px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: var(--surface);
+      color: var(--muted);
+    }
+    .status.ok { color: #4ade80; border: 1px solid rgba(74,222,128,0.3); }
+
+    .controls-card {
+      background: var(--surface);
+      border-radius: 16px;
+      padding: 16px;
+      margin-bottom: 16px;
+      border: 1px solid rgba(255,255,255,0.06);
+    }
+    .controls-title {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+
+    /* Trackpad */
+    .trackpad {
+      width: 100%;
+      height: 170px;
+      background: radial-gradient(circle at center, #1d2333 0%, #10131d 100%);
+      border: 1px dashed rgba(255,255,255,0.18);
+      border-radius: 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      color: var(--muted);
+      font-size: 13px;
+      user-select: none;
+      touch-action: none;
+      margin-bottom: 10px;
+    }
+    .trackpad strong { color: #fff; font-size: 14px; margin-bottom: 4px; }
+
+    .btn-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .btn-row-2 {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+    }
+    button {
+      background: #1e2436;
+      color: #fff;
+      border: 1px solid rgba(255,255,255,0.08);
+      padding: 13px 10px;
+      border-radius: 12px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:active { transform: scale(0.97); }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+    .search-box {
+      width: 100%;
+      padding: 14px 16px;
+      border-radius: 12px;
+      border: 1px solid rgba(255,255,255,0.1);
+      background: var(--surface);
+      color: #fff;
+      font-size: 16px;
+      margin-bottom: 14px;
+      outline: none;
+    }
+    .movie-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .movie-item {
+      display: flex;
+      gap: 12px;
+      background: var(--surface);
+      padding: 10px;
+      border-radius: 12px;
+      align-items: center;
+      border: 1px solid rgba(255,255,255,0.05);
+    }
+    .movie-item img {
+      width: 56px;
+      height: 84px;
+      object-fit: cover;
+      border-radius: 8px;
+      flex-shrink: 0;
+    }
+    .movie-info { flex: 1; min-width: 0; }
+    .movie-info h4 { font-size: 15px; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .movie-info p { font-size: 12px; color: var(--muted); }
+    .btn-send {
+      background: var(--accent);
+      padding: 10px 14px;
+      font-size: 13px;
+      border-radius: 8px;
+      flex-shrink: 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="brand">BUTACA<span>7</span></div>
+    <div class="status" id="status">Conectando...</div>
+  </div>
+
+  <!-- Trackpad -->
+  <div class="controls-card">
+    <div class="controls-title">Trackpad TV (Sala <span id="room-label">---</span>)</div>
+    <div class="trackpad" id="trackpad">
+      <strong>Desliza para mover el cursor</strong>
+      <span>Toca para hacer clic en la TV</span>
+    </div>
+    <div class="btn-row-2">
+      <button onclick="sendCmd({ type: 'SCROLL', dy: -320 })">▲ Subir</button>
+      <button onclick="sendCmd({ type: 'SCROLL', dy: 320 })">▼ Bajar</button>
+    </div>
+  </div>
+
+  <!-- Playback Controls -->
+  <div class="controls-card">
+    <div class="controls-title">Reproducción</div>
+    <div class="btn-row">
+      <button onclick="sendCmd({ type: 'SEEK', seconds: -10 })">⏪ -10s</button>
+      <button class="primary" onclick="sendCmd({ type: 'TOGGLE_PLAY' })">⏯ Play/Pausa</button>
+      <button onclick="sendCmd({ type: 'SEEK', seconds: 10 })">+10s ⏩</button>
+    </div>
+    <div class="btn-row-2">
+      <button onclick="sendCmd({ type: 'TOGGLE_MUTE' })">🔇 Silenciar</button>
+      <button onclick="sendCmd({ type: 'CLOSE_PLAYER' })">✕ Cerrar</button>
+    </div>
+  </div>
+
+  <input type="search" class="search-box" id="search-input" placeholder="Buscar película..." />
+  <div class="movie-list" id="movie-list"></div>
+
+  <script>
+    const params = new URLSearchParams(location.search);
+    const roomId = params.get('room') || '';
+    document.getElementById('room-label').textContent = roomId || 'N/A';
+
+    let ws;
+    function connectWS() {
+      if (!roomId) {
+        document.getElementById('status').textContent = 'Sin código de sala';
+        return;
+      }
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      ws = new WebSocket(`${proto}//${location.host}/ws?room=${roomId}&role=remote`);
+
+      ws.onmessage = (event) => {
+        const msg = JSON.parse(event.data);
+        if (msg.type === 'TV_STATUS') {
+          const el = document.getElementById('status');
+          el.textContent = msg.connected ? '● TV Conectada' : '○ TV Desconectada';
+          el.className = msg.connected ? 'status ok' : 'status';
+        }
+      };
+
+      ws.onclose = () => setTimeout(connectWS, 2000);
+    }
+
+    function sendCmd(payload) {
+      if (ws && ws.readyState === 1) {
+        ws.send(JSON.stringify(payload));
+      }
+    }
+
+    // Trackpad logic (touch + mouse support)
+    const trackpad = document.getElementById('trackpad');
+    let lastX = 0, lastY = 0, isDragging = false, moved = false;
+
+    trackpad.addEventListener('pointerdown', (e) => {
+      isDragging = true;
+      moved = false;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      trackpad.setPointerCapture(e.pointerId);
+    });
+
+    trackpad.addEventListener('pointermove', (e) => {
+      if (!isDragging) return;
+      const dx = (e.clientX - lastX) * 1.8;
+      const dy = (e.clientY - lastY) * 1.8;
+      if (Math.abs(dx) > 1 || Math.abs(dy) > 1) moved = true;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      sendCmd({ type: 'CURSOR_MOVE', dx, dy });
+    });
+
+    trackpad.addEventListener('pointerup', () => {
+      if (isDragging && !moved) {
+        sendCmd({ type: 'CURSOR_CLICK' });
+      }
+      isDragging = false;
+    });
+
+    async function loadMovies(query = '') {
+      const url = query ? `/api/search?q=${encodeURIComponent(query)}` : '/api/catalog';
+      const res = await fetch(url);
+      const data = await res.json();
+      const list = document.getElementById('movie-list');
+      list.innerHTML = '';
+
+      (data.items || []).forEach((item) => {
+        const row = document.createElement('div');
+        row.className = 'movie-item';
+        row.innerHTML = `
+          <img src="${item.poster}" alt="${item.title}" />
+          <div class="movie-info">
+            <h4>${item.titleEs || item.title}</h4>
+            <p>${item.year} • ★ ${item.rating}</p>
+          </div>
+          <button class="btn-send">ℹ Ver</button>
+        `;
+        row.querySelector('.btn-send').onclick = () => sendCmd({ type: 'OPEN_DETAIL', item });
+        list.appendChild(row);
+      });
+    }
+
+    let searchTimer;
+    document.getElementById('search-input').addEventListener('input', (e) => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => loadMovies(e.target.value), 300);
+    });
+
+    connectWS();
+    loadMovies();
+  </script>
+</body>
+</html>

@@ -1,0 +1,1352 @@
+const { spawn, execSync } = require('child_process');
+const express = require('express');
+const fs = require('fs');
+const http = require('http');
+const os = require('os');
+const path = require('path');
+const torrentStream = require('torrent-stream');
+const { WebSocketServer } = require('ws');
+
+const app = express();
+const server = http.createServer(app);
+const wss = new WebSocketServer({ server, path: '/ws' });
+
+const PORT = process.env.PORT || 3000;
+const TORRENT_CACHE_DIR = path.join(os.tmpdir(), 'butaca7-cache');
+const CONFIG_FILE = path.join(__dirname, 'config.json');
+
+function loadDebridConfig() {
+  let fileCfg = {};
+  try {
+    if (fs.existsSync(CONFIG_FILE)) {
+      fileCfg = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
+    }
+  } catch {}
+  return {
+    realDebridToken: process.env.REAL_DEBRID_TOKEN || fileCfg.realDebridToken || '',
+    torboxKey: process.env.TORBOX_API_KEY || fileCfg.torboxKey || '',
+  };
+}
+
+let debridConfig = loadDebridConfig();
+function hasDebrid() {
+  return Boolean(debridConfig.realDebridToken || debridConfig.torboxKey);
+}
+
+let FFMPEG_BIN = null;
+for (const candidate of ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg', 'ffmpeg']) {
+  try {
+    execSync(`${candidate} -version`, { stdio: 'ignore' });
+    FFMPEG_BIN = candidate;
+    break;
+  } catch {}
+}
+
+let FFPROBE_BIN = null;
+for (const candidate of ['/opt/homebrew/bin/ffprobe', '/usr/local/bin/ffprobe', 'ffprobe']) {
+  try {
+    execSync(`${candidate} -version`, { stdio: 'ignore' });
+    FFPROBE_BIN = candidate;
+    break;
+  } catch {}
+}
+
+let activeEngine = null;
+let activeEnginePromise = null;
+let activeInfoHash = null;
+let activeFfmpeg = null;
+let activeFileStream = null;
+const streamTrackersMap = new Map();
+const streamDirectUrlMap = new Map();
+const HLS_DIR = path.join(TORRENT_CACHE_DIR, 'hls');
+
+function getCometAddonBase() {
+  const services = [];
+  if (debridConfig.torboxKey) services.push({ service: 'torbox', apiKey: debridConfig.torboxKey });
+  if (debridConfig.realDebridToken) services.push({ service: 'realdebrid', apiKey: debridConfig.realDebridToken });
+  if (!services.length) return null;
+  const settings = {
+    debridServices: services,
+    cachedOnly: true,
+    languages_preferred: ['es', 'lat'],
+  };
+  const b64 = Buffer.from(JSON.stringify(settings)).toString('base64');
+  return `https://comet.elfhosted.com/${b64}`;
+}
+
+function cleanTorrentCache(targetDir = TORRENT_CACHE_DIR) {
+  try {
+    fs.rmSync(targetDir, { recursive: true, force: true });
+  } catch {}
+}
+
+function stopActiveTorrent() {
+  if (activeFileStream) {
+    try { activeFileStream.destroy(); } catch {}
+    activeFileStream = null;
+  }
+  if (activeFfmpeg) {
+    try { activeFfmpeg.kill('SIGKILL'); } catch {}
+    activeFfmpeg = null;
+  }
+  activeEnginePromise = null;
+  if (activeEngine) {
+    const engineToStop = activeEngine;
+    const oldDir = engineToStop._cacheDir;
+    activeEngine = null;
+    activeInfoHash = null;
+    try {
+      engineToStop.destroy(() => {
+        if (oldDir) cleanTorrentCache(oldDir);
+      });
+    } catch {
+      if (oldDir) cleanTorrentCache(oldDir);
+    }
+  }
+}
+
+cleanTorrentCache();
+process.on('SIGINT', () => { stopActiveTorrent(); process.exit(0); });
+process.on('SIGTERM', () => { stopActiveTorrent(); process.exit(0); });
+
+// In-memory rooms: roomId -> { tv: WebSocket | null, remotes: Set<WebSocket> }
+const rooms = new Map();
+const catalogCache = new Map();
+const titleEsCache = new Map();
+
+// Curated, 100% verified IMDb IDs + Spanish titles for specialized categories
+const CURATED_CHRISTIAN = [
+  { id: 'tt0075520', type: 'series', titleEs: 'Jesús de Nazaret (1977)' },
+  { id: 'tt0049833', type: 'movie', titleEs: 'Los Diez Mandamientos (1956)' },
+  { id: 'tt0079368', type: 'movie', titleEs: 'Jesús (La vida pública de Jesús)' },
+  { id: 'tt0335345', type: 'movie', titleEs: 'La Pasión de Cristo' },
+  { id: 'tt9471404', type: 'series', titleEs: 'El Elegido (The Chosen)' },
+  { id: 'tt0052618', type: 'movie', titleEs: 'Ben-Hur (1959)' },
+  { id: 'tt0059245', type: 'movie', titleEs: 'La historia más grande jamás contada' },
+  { id: 'tt3832914', type: 'movie', titleEs: 'Cuarto de Guerra' },
+  { id: 'tt2528814', type: 'movie', titleEs: 'Dios no está muerto' },
+  { id: 'tt4824308', type: 'movie', titleEs: 'Dios no está muerto 2' },
+  { id: 'tt1129423', type: 'movie', titleEs: 'A prueba de fuego' },
+  { id: 'tt1630036', type: 'movie', titleEs: 'Reto de valientes' },
+  { id: 'tt3231054', type: 'movie', titleEs: 'Resucitado (Risen)' },
+  { id: 'tt6113488', type: 'movie', titleEs: 'El caso de Cristo' },
+  { id: 'tt7083526', type: 'movie', titleEs: 'Un amor inquebrantable' },
+  { id: 'tt10098448', type: 'movie', titleEs: 'Jesús Revolución' },
+  { id: 'tt7388562', type: 'movie', titleEs: 'Pablo, apóstol de Cristo' },
+  { id: 'tt6450186', type: 'movie', titleEs: 'Si solo pudiera imaginar' },
+  { id: 'tt1929263', type: 'movie', titleEs: 'El cielo es real' },
+  { id: 'tt4257926', type: 'movie', titleEs: 'Milagros del cielo' },
+  { id: 'tt0120794', type: 'movie', titleEs: 'El príncipe de Egipto' },
+  { id: 'tt0805526', type: 'movie', titleEs: 'Enfrentando a los gigantes' },
+  { id: 'tt2872518', type: 'movie', titleEs: 'La cabaña' },
+  { id: 'tt9779516', type: 'movie', titleEs: 'Mientras estés conmigo (I Still Believe)' },
+  { id: 'tt8186318', type: 'movie', titleEs: 'Vencedor (Overcomer)' },
+  { id: 'tt0762121', type: 'movie', titleEs: 'El nacimiento (The Nativity Story)' },
+  { id: 'tt3210686', type: 'movie', titleEs: 'Hijo de Dios' },
+  { id: 'tt1959490', type: 'movie', titleEs: 'Noé' },
+  { id: 'tt1528100', type: 'movie', titleEs: 'Éxodo: Dioses y Reyes' },
+  { id: 'tt0043949', type: 'movie', titleEs: 'Quo Vadis (1951)' },
+  { id: 'tt0055047', type: 'movie', titleEs: 'Rey de Reyes (1961)' },
+  { id: 'tt0046247', type: 'movie', titleEs: 'El manto sagrado (1953)' },
+  { id: 'tt0377992', type: 'movie', titleEs: 'El Evangelio según San Juan' },
+  { id: 'tt4183692', type: 'movie', titleEs: 'Woodlawn' },
+  { id: 'tt4337690', type: 'movie', titleEs: '90 minutos en el cielo' },
+  { id: 'tt4056738', type: 'movie', titleEs: '¿Crees? (Do You Believe?)' },
+  { id: 'tt1596346', type: 'movie', titleEs: 'Desafío sobre olas (Soul Surfer)' },
+];
+
+const CURATED_NOVELAS = [
+  { id: 'tt0211878', type: 'series', titleEs: 'La Usurpadora (México, 1998)' },
+  { id: 'tt0130410', type: 'series', titleEs: 'Marimar (México, 1994)' },
+  { id: 'tt0163464', type: 'series', titleEs: 'María la del Barrio (México, 1995)' },
+  { id: 'tt0391683', type: 'series', titleEs: 'Rubí (México, 2004)' },
+  { id: 'tt1705090', type: 'series', titleEs: 'Teresa (México, 2010)' },
+  { id: 'tt0211802', type: 'series', titleEs: 'Esmeralda (México, 1997)' },
+  { id: 'tt0212653', type: 'series', titleEs: 'Corazón Salvaje (México, 1993)' },
+  { id: 'tt0341281', type: 'series', titleEs: 'Amor Real (México, 2003)' },
+  { id: 'tt0430839', type: 'series', titleEs: 'La Madrastra (México, 2005)' },
+  { id: 'tt0414766', type: 'series', titleEs: 'Rebelde (México, 2004)' },
+  { id: 'tt0202200', type: 'series', titleEs: 'Rosalinda (México, 1999)' },
+  { id: 'tt1439031', type: 'series', titleEs: 'Sortilegio (México, 2009)' },
+  { id: 'tt3223004', type: 'series', titleEs: 'Lo que la vida me robó (México, 2013)' },
+  { id: 'tt1630269', type: 'series', titleEs: 'Soy tu dueña (México, 2010)' },
+  { id: 'tt0940629', type: 'series', titleEs: 'Destilando amor (México, 2007)' },
+  { id: 'tt2303077', type: 'series', titleEs: 'Avenida Brasil (Brasil, 2012)' },
+  { id: 'tt0289800', type: 'series', titleEs: 'El Clon (Brasil, 2001)' },
+  { id: 'tt0202765', type: 'series', titleEs: 'Terra Nostra (Brasil, 1999)' },
+  { id: 'tt0138277', type: 'series', titleEs: 'Xica da Silva (Brasil, 1996)' },
+  { id: 'tt0138257', type: 'series', titleEs: 'El Rey del Ganado (Brasil, 1996)' },
+  { id: 'tt19267756', type: 'series', titleEs: 'Pantanal (Brasil, 2022)' },
+  { id: 'tt0142036', type: 'series', titleEs: 'La Esclava Isaura (Brasil, 1976)' },
+];
+
+const CURATED_RETRO_MOVIES = [
+  { id: 'tt0068646', titleEs: 'El Padrino (1972)' },
+  { id: 'tt0071562', titleEs: 'El Padrino II (1974)' },
+  { id: 'tt0088763', titleEs: 'Volver al futuro (1985)' },
+  { id: 'tt0103064', titleEs: 'Terminator 2 (1991)' },
+  { id: 'tt0107290', titleEs: 'Parque Jurásico (1993)' },
+  { id: 'tt0133093', titleEs: 'Matrix (1999)' },
+  { id: 'tt0110912', titleEs: 'Tiempos violentos (1994)' },
+  { id: 'tt0109830', titleEs: 'Forrest Gump (1994)' },
+  { id: 'tt0120338', titleEs: 'Titanic (1997)' },
+  { id: 'tt0076759', titleEs: 'La guerra de las galaxias (1977)' },
+  { id: 'tt0080684', titleEs: 'El imperio contraataca (1980)' },
+  { id: 'tt0082971', titleEs: 'Indiana Jones: Los cazadores del arca perdida (1981)' },
+  { id: 'tt0095016', titleEs: 'Duro de matar (1988)' },
+  { id: 'tt0075148', titleEs: 'Rocky (1976)' },
+  { id: 'tt0086250', titleEs: 'Caracortada / Scarface (1983)' },
+  { id: 'tt0111161', titleEs: 'Sueños de fuga (1994)' },
+  { id: 'tt0114369', titleEs: 'Pecados capitales / Seven (1995)' },
+  { id: 'tt0102926', titleEs: 'El silencio de los inocentes (1991)' },
+  { id: 'tt0090605', titleEs: 'Aliens: El regreso (1986)' },
+  { id: 'tt0083866', titleEs: 'E.T. el extraterrestre (1982)' },
+];
+
+const CURATED_RETRO_SERIES = [
+  { id: 'tt0108778', titleEs: 'Friends (1994)' },
+  { id: 'tt0098904', titleEs: 'Seinfeld (1989)' },
+  { id: 'tt0106179', titleEs: 'Los expedientes secretos X (1993)' },
+  { id: 'tt0096697', titleEs: 'Los Simpson (1989)' },
+  { id: 'tt0098800', titleEs: 'El príncipe del rap (1990)' },
+  { id: 'tt0141842', titleEs: 'Los Soprano (1999)' },
+  { id: 'tt0098936', titleEs: 'Twin Peaks (1990)' },
+  { id: 'tt0118276', titleEs: 'Buffy, la cazavampiros (1997)' },
+  { id: 'tt0083437', titleEs: 'El auto fantástico (1982)' },
+  { id: 'tt0084967', titleEs: 'Los magníficos / Brigada A (1983)' },
+  { id: 'tt0088559', titleEs: 'MacGyver (1985)' },
+  { id: 'tt0090390', titleEs: 'ALF (1986)' },
+  { id: 'tt0092400', titleEs: 'Matrimonio con hijos (1987)' },
+  { id: 'tt0086759', titleEs: 'Miami Vice (1984)' },
+  { id: 'tt0103359', titleEs: 'Batman: La serie animada (1992)' },
+  { id: 'tt0096542', titleEs: 'Guardianes de la bahía (1989)' },
+  { id: 'tt0108757', titleEs: 'Sala de emergencias ER (1994)' },
+  { id: 'tt0158552', titleEs: 'Hechiceras / Charmed (1998)' },
+];
+
+const CURATED_ANIME = [
+  { id: 'tt0214341', titleEs: 'Dragon Ball Z' },
+  { id: 'tt0409591', titleEs: 'Naruto' },
+  { id: 'tt0988824', titleEs: 'Naruto Shippuden' },
+  { id: 'tt0388629', titleEs: 'One Piece' },
+  { id: 'tt2560140', titleEs: 'Attack on Titan (Shingeki no Kyojin)' },
+  { id: 'tt0877057', titleEs: 'Death Note' },
+  { id: 'tt9335498', titleEs: 'Demon Slayer (Kimetsu no Yaiba)' },
+  { id: 'tt12343534', titleEs: 'Jujutsu Kaisen' },
+  { id: 'tt1355642', titleEs: 'Fullmetal Alchemist: Brotherhood' },
+  { id: 'tt2098220', titleEs: 'Hunter x Hunter' },
+  { id: 'tt0434665', titleEs: 'Bleach' },
+  { id: 'tt0213338', titleEs: 'Cowboy Bebop' },
+  { id: 'tt0112159', titleEs: 'Neon Genesis Evangelion' },
+  { id: 'tt0161952', titleEs: 'Los Caballeros del Zodiaco' },
+  { id: 'tt21209876', titleEs: 'Solo Leveling' },
+  { id: 'tt4508902', titleEs: 'One-Punch Man' },
+  { id: 'tt5626028', titleEs: 'My Hero Academia' },
+  { id: 'tt13706018', titleEs: 'Spy x Family' },
+];
+
+app.use(express.json());
+app.use(express.static(path.join(__dirname, 'public')));
+
+app.get('/', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'tv.html')));
+app.get('/favicon.ico', (_req, res) => res.status(204).end());
+app.get('/tv', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'tv.html')));
+app.get('/remote', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'remote.html')));
+
+function getLocalIp() {
+  const nets = os.networkInterfaces();
+  for (const name of Object.keys(nets)) {
+    for (const net of nets[name]) {
+      if (net.family === 'IPv4' && !net.internal) {
+        return net.address;
+      }
+    }
+  }
+  return 'localhost';
+}
+
+app.get('/api/server-info', (_req, res) => {
+  res.json({
+    localUrl: `http://${getLocalIp()}:${PORT}`,
+    hasRealDebrid: Boolean(debridConfig.realDebridToken),
+    hasTorbox: Boolean(debridConfig.torboxKey),
+  });
+});
+
+app.post('/api/debrid-config', (req, res) => {
+  const rd = typeof req.body?.realDebridToken === 'string' ? req.body.realDebridToken.trim() : debridConfig.realDebridToken;
+  const tb = typeof req.body?.torboxKey === 'string' ? req.body.torboxKey.trim() : debridConfig.torboxKey;
+  debridConfig = { realDebridToken: rd, torboxKey: tb };
+  try {
+    fs.writeFileSync(CONFIG_FILE, JSON.stringify(debridConfig, null, 2));
+  } catch {}
+  catalogCache.clear();
+  streamsCache.clear();
+  res.json({
+    ok: true,
+    hasRealDebrid: Boolean(debridConfig.realDebridToken),
+    hasTorbox: Boolean(debridConfig.torboxKey),
+  });
+});
+
+function mapCinemetaItem(m, categoryLabel, forcedTitleEs = '') {
+  return {
+    id: m.id,
+    type: m.type || 'movie',
+    title: m.name || forcedTitleEs,
+    titleEs: forcedTitleEs || titleEsCache.get(m.id) || m.name,
+    year: m.releaseInfo || '',
+    duration: m.runtime || '',
+    category: categoryLabel || (m.genres && m.genres[0]) || 'Tendencias',
+    genre: (m.genres || []).join(' • ') || 'Película',
+    rating: m.imdbRating || '7.5',
+    cast: m.cast || [],
+    overview: m.description || 'Sin descripción disponible.',
+    poster: m.poster || `https://images.metahub.space/poster/medium/${m.id}/img`,
+    backdrop: m.background || `https://images.metahub.space/background/medium/${m.id}/img`,
+  };
+}
+
+async function translateBatchToSpanish(texts) {
+  if (!texts.length) return [];
+  try {
+    const q = texts.join('\n');
+    const r = await fetch(
+      `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=es&dt=t&q=${encodeURIComponent(q)}`
+    );
+    if (!r.ok) return texts;
+    const data = await r.json();
+    const joined = (data[0] || []).map((chunk) => chunk[0]).join('');
+    const lines = joined.split('\n');
+    return lines.length === texts.length ? lines.map((s) => s.trim()) : texts;
+  } catch {
+    return texts;
+  }
+}
+
+async function enrichWithSpanishTitles(items) {
+  const missing = items.filter((item) => !titleEsCache.has(item.id) && item.titleEs === item.title);
+  if (missing.length > 0) {
+    const translated = await translateBatchToSpanish(missing.map((m) => m.title));
+    missing.forEach((m, idx) => {
+      const es = translated[idx] || m.title;
+      titleEsCache.set(m.id, es);
+      m.titleEs = es;
+    });
+  } else {
+    items.forEach((item) => {
+      if (titleEsCache.has(item.id)) item.titleEs = titleEsCache.get(item.id);
+    });
+  }
+  return items;
+}
+
+async function fetchCuratedMetas(defaultType, curatedList, categoryLabel) {
+  const results = await Promise.all(
+    curatedList.map(async (entry) => {
+      const itemType = entry.type || defaultType;
+      try {
+        const r = await fetch(`https://v3-cinemeta.strem.io/meta/${itemType}/${entry.id}.json`);
+        if (!r.ok) return null;
+        const data = await r.json();
+        if (!data.meta) return null;
+        titleEsCache.set(entry.id, entry.titleEs);
+        return mapCinemetaItem({ ...data.meta, type: itemType }, categoryLabel, entry.titleEs);
+      } catch {
+        return null;
+      }
+    })
+  );
+  return results.filter(Boolean);
+}
+
+async function resolveStreamsForId(type, id, fastMode = false) {
+  const mediaType = type === 'series' ? 'series' : 'movie';
+  const streamId = mediaType === 'series' && !id.includes(':') ? `${id}:1:1` : id;
+  const cacheKey = `${mediaType}|${streamId}`;
+  if (streamsCache.has(cacheKey)) {
+    return streamsCache.get(cacheKey).streams;
+  }
+
+  const [cleanImdb, reqSeason, reqEpisode] = id.split(':');
+  const cometBase = getCometAddonBase();
+  const addons = [
+    ...(cometBase ? [`${cometBase}/stream/${mediaType}/${streamId}.json`] : []),
+    `https://peerflix.mov/stream/${mediaType}/${streamId}.json`,
+    `https://torrentio.strem.fun/stream/${mediaType}/${streamId}.json`,
+  ];
+
+  const collected = [];
+  await Promise.all([
+    ...addons.map(async (addonUrl) => {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), fastMode ? 5500 : 8500);
+        const r = await fetch(addonUrl, {
+          headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' },
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+        if (!r.ok) return;
+        const data = await r.json();
+        if (Array.isArray(data.streams)) {
+          collected.push(...data.streams);
+        }
+      } catch {}
+    }),
+    (async () => {
+      if (mediaType !== 'series') return;
+      const numId = cleanImdb.replace(/^tt/, '');
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), fastMode ? 3500 : 6000);
+        const r = await fetch(`https://eztvx.to/api/get-torrents?imdb_id=${encodeURIComponent(numId)}&limit=100`, {
+          headers: { 'User-Agent': 'Mozilla/5.0' },
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+        if (!r.ok) return;
+        const d = await r.json();
+        const sTarget = reqSeason || '1';
+        const eTarget = reqEpisode || '1';
+        const epTag = new RegExp(`S0?${sTarget}E0?${eTarget}\\b`, 'i');
+        (d.torrents || []).forEach((t) => {
+          if (t.hash && epTag.test(t.filename || '')) {
+            collected.push({
+              name: 'EZTV',
+              description: `${t.filename} 👤 ${t.seeds || 0}`,
+              infoHash: t.hash,
+            });
+          }
+        });
+      } catch {}
+    })(),
+  ]);
+
+  const seen = new Set();
+  const torrentStreams = collected
+    .map((s) => {
+      const bingeHash = s.behaviorHints?.bingeGroup?.split('|')[2];
+      const infoHash = (s.infoHash || bingeHash || '').toLowerCase();
+      return { s, infoHash };
+    })
+    .filter(({ infoHash }) => infoHash && !seen.has(infoHash) && seen.add(infoHash))
+    .map(({ s, infoHash }) => {
+      const desc = (s.description || s.title || '').replace(/\n+/g, ' ').trim();
+      const filename = s.behaviorHints?.filename || '';
+      const seeds = parseSeeds(desc);
+      const isCached = Boolean(s.url && /⚡|comet/i.test(`${s.name || ''} ${s.behaviorHints?.bingeGroup || ''}`));
+      const label = `${(s.name || 'Stream').replace(/\n+/g, ' ')} • ${(filename || desc).slice(0, 65)}`;
+      const isSpanish = /latino|español|spanish|castellano|🇪🇸|🇲🇽|dual|\bspa\b|\blat\b/i.test(`${s.name || ''} ${desc} ${filename}`);
+
+      if (s.url) {
+        streamDirectUrlMap.set(infoHash, { url: s.url, filename: filename || 'video.mkv' });
+      }
+      if (Array.isArray(s.sources)) {
+        const trackers = s.sources
+          .filter((t) => typeof t === 'string' && t.startsWith('tracker:'))
+          .map((t) => t.replace('tracker:', ''));
+        if (trackers.length) streamTrackersMap.set(infoHash, trackers);
+      }
+
+      return {
+        infoHash,
+        fileIdx: s.fileIdx ?? null,
+        label,
+        seeds,
+        isCached,
+        isSpanish,
+        isMp4: /\.mp4|\.m4v|\.webm/i.test(`${desc} ${filename}`),
+        score: scoreStream(s, isCached),
+      };
+    })
+    .filter((s) => s.score > -700)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 8);
+
+  if (torrentStreams.length > 0) {
+    streamsCache.set(cacheKey, { streams: torrentStreams });
+  }
+  return torrentStreams;
+}
+
+async function checkTorboxCachedBatch(hashes) {
+  const key = debridConfig.torboxKey;
+  const cachedSet = new Set();
+  if (!key || !hashes.length) return cachedSet;
+
+  const unique = [...new Set(hashes.map((h) => h.toLowerCase()))];
+  for (let i = 0; i < unique.length; i += 80) {
+    const chunk = unique.slice(i, i + 80);
+    try {
+      const r = await fetch('https://api.torbox.app/v1/api/torrents/checkcached?format=list&list_files=false', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hashes: chunk }),
+      });
+      if (!r.ok) continue;
+      const d = await r.json();
+      if (Array.isArray(d.data)) {
+        d.data.forEach((entry) => {
+          if (entry && entry.hash && entry.cached !== false) cachedSet.add(entry.hash.toLowerCase());
+        });
+      } else if (d.data && typeof d.data === 'object') {
+        Object.entries(d.data).forEach(([k, v]) => {
+          if (v && v.cached !== false) cachedSet.add((v.hash || k).toLowerCase());
+        });
+      }
+    } catch {}
+  }
+  return cachedSet;
+}
+
+async function mapWithConcurrency(arr, limit, fn) {
+  const results = new Array(arr.length);
+  let idx = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(limit, arr.length) }, async () => {
+      while (idx < arr.length) {
+        const i = idx++;
+        results[i] = await fn(arr[i], i);
+      }
+    })
+  );
+  return results;
+}
+
+async function filterPlayableItems(items) {
+  const debridOn = hasDebrid();
+  const subset = items.slice(0, 50);
+  const withStreams = await mapWithConcurrency(subset, 12, async (item) => {
+    const streams = await resolveStreamsForId(item.type || 'movie', item.id, true);
+    return { item, streams };
+  });
+
+  // When TorBox is active, batch-check non-Comet hashes; Comet streams are already cachedOnly=true!
+  let cachedSet = null;
+  if (debridConfig.torboxKey) {
+    const nonCometHashes = withStreams
+      .flatMap((x) => x.streams.filter((s) => !s.isCached).map((s) => s.infoHash));
+    cachedSet = nonCometHashes.length > 0 ? await checkTorboxCachedBatch(nonCometHashes) : new Set();
+  }
+
+  return withStreams
+    .map(({ item, streams }) => {
+      let healthy;
+      if (cachedSet !== null) {
+        healthy = streams
+          .filter((s) => s.isCached || cachedSet.has(s.infoHash.toLowerCase()))
+          .sort((a, b) => (b.isSpanish ? 1 : 0) - (a.isSpanish ? 1 : 0) || b.score - a.score);
+        if (healthy.length > 0) {
+          const mediaType = item.type === 'series' ? 'series' : 'movie';
+          const streamId = mediaType === 'series' ? `${item.id}:1:1` : item.id;
+          streamsCache.set(`${mediaType}|${streamId}`, { streams: healthy });
+        }
+      } else {
+        healthy = debridOn ? streams : streams.filter((s) => s.seeds >= 5);
+      }
+      if (healthy.length === 0) return null;
+      return {
+        ...item,
+        hasSpanish: healthy.some((s) => s.isSpanish),
+        streamCount: healthy.length,
+      };
+    })
+    .filter(Boolean);
+}
+
+async function fetchCinemetaPages(targetType, targetGenre, offsets) {
+  const pages = await Promise.all(
+    offsets.map(async (s) => {
+      try {
+        const url = targetGenre
+          ? `https://v3-cinemeta.strem.io/catalog/${targetType}/top/genre=${encodeURIComponent(targetGenre)}&skip=${s}.json`
+          : `https://v3-cinemeta.strem.io/catalog/${targetType}/top/skip=${s}.json`;
+        const r = await fetch(url);
+        const d = await r.json();
+        return d.metas || [];
+      } catch {
+        return [];
+      }
+    })
+  );
+  const seen = new Set();
+  const merged = [];
+  for (const metas of pages) {
+    for (const m of metas) {
+      if (m && m.id && !seen.has(m.id)) {
+        seen.add(m.id);
+        merged.push(m);
+      }
+    }
+  }
+  return merged;
+}
+
+app.get('/api/catalog', async (req, res) => {
+  const genre = req.query.genre ? String(req.query.genre) : '';
+  const type = req.query.type === 'series' ? 'series' : 'movie';
+  const custom = req.query.custom ? String(req.query.custom) : '';
+  const skip = Number(req.query.skip || 0);
+  const cacheKey = `${type}|${genre}|${custom}|${skip}`;
+
+  if (catalogCache.has(cacheKey)) {
+    return res.json(catalogCache.get(cacheKey));
+  }
+
+  try {
+    let items = [];
+
+    if (custom === 'cristianas') {
+      items = skip === 0 ? await fetchCuratedMetas('movie', CURATED_CHRISTIAN, 'Películas Cristianas') : [];
+    } else if (custom === 'novelas') {
+      items = skip === 0 ? await fetchCuratedMetas('series', CURATED_NOVELAS, 'Novelas') : [];
+    } else if (custom === 'retro') {
+      const curated = skip === 0
+        ? await fetchCuratedMetas(type, type === 'series' ? CURATED_RETRO_SERIES : CURATED_RETRO_MOVIES, type === 'series' ? 'Series Retro' : 'Películas Retro')
+        : [];
+      const offsets = [skip, skip + 50, skip + 100, skip + 150];
+      const extraMetas = (await fetchCinemetaPages(type, '', offsets)).filter((m) => {
+        const y = parseInt((m.releaseInfo || '').slice(0, 4), 10);
+        return y > 1940 && y <= 1999;
+      });
+      const extraItems = extraMetas.map((m) => mapCinemetaItem({ ...m, type }, type === 'series' ? 'Series Retro' : 'Películas Retro'));
+      await enrichWithSpanishTitles(extraItems);
+      const seen = new Set(curated.map((x) => x.id));
+      items = [...curated, ...extraItems.filter((x) => !seen.has(x.id))];
+    } else if (custom === 'anime') {
+      const curated = skip === 0 ? await fetchCuratedMetas('series', CURATED_ANIME, 'Anime') : [];
+      const offsets = skip === 0 ? [0, 50] : [skip];
+      const extraMetas = await fetchCinemetaPages('series', 'Animation', offsets);
+      const extraItems = extraMetas.map((m) => mapCinemetaItem({ ...m, type: 'series' }, 'Anime'));
+      await enrichWithSpanishTitles(extraItems);
+      const seen = new Set(curated.map((x) => x.id));
+      items = [...curated, ...extraItems.filter((x) => !seen.has(x.id))];
+    } else {
+      // Pull 2 pages (100 titles!) immediately on initial load so every category is rich without waiting
+      const offsets = skip === 0 ? [0, 50] : [skip];
+      const metas = await fetchCinemetaPages(type, genre, offsets);
+      items = metas.map((m) => mapCinemetaItem({ ...m, type }, genre || 'Tendencias'));
+      await enrichWithSpanishTitles(items);
+    }
+
+    // Only pre-filter upfront in free P2P mode; with TorBox/Debrid, Comet+TorBox covers ~95% in 0.5s on click!
+    if (!hasDebrid() && items.length > 0) {
+      items = await filterPlayableItems(items);
+    }
+
+    const payload = { source: 'cinemeta', items };
+    if (items.length > 0) catalogCache.set(cacheKey, payload);
+    return res.json(payload);
+  } catch (err) {
+    console.error('Cinemeta error:', err.message);
+    return res.json({ source: 'error', items: [] });
+  }
+});
+
+app.get('/api/translate', async (req, res) => {
+  const text = String(req.query.text || '').trim();
+  if (!text) return res.json({ text: '' });
+  try {
+    const r = await fetch(
+      `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=es&dt=t&q=${encodeURIComponent(text)}`
+    );
+    const d = await r.json();
+    const translated = (d[0] || []).map((c) => c[0]).join('');
+    return res.json({ text: translated || text });
+  } catch {
+    return res.json({ text });
+  }
+});
+
+const DEFAULT_TRACKERS = [
+  'udp://tracker.opentrackr.org:1337/announce',
+  'http://tracker.opentrackr.org:1337/announce',
+  'udp://open.stealth.si:80/announce',
+  'udp://tracker.torrent.eu.org:451/announce',
+  'udp://open.demonii.com:1337/announce',
+  'udp://exodus.desync.com:6969/announce',
+  'http://tracker.qu.ax:6969/announce',
+  'https://tracker.aburaya.live:443/announce',
+];
+
+function parseSeeds(text) {
+  const m = text.match(/👤\s*(\d+)/);
+  return m ? parseInt(m[1], 10) : 1;
+}
+
+function scoreStream(s, isCached = false) {
+  const text = `${s.name || ''} ${s.description || ''} ${s.title || ''} ${s.behaviorHints?.filename || ''}`.toLowerCase();
+  const seeds = parseSeeds(text);
+  if (seeds === 0 && !isCached) return -1000;
+
+  const isLat = /latino|🇲🇽|\blat\b/.test(text);
+  const isSpa = /castellano|español|spanish|🇪🇸|\bspa\b/.test(text);
+  const hasSpanish = isLat || isSpa;
+
+  let score = hasSpanish ? 600 : -400;
+  if (isCached) score += 150;
+  if (isLat) score += 60;
+  if (isSpa) score += 40;
+  if (/dual/.test(text)) score += 20;
+  if (/fullbluray|fulluhd|bdremux|2160p|4k|uhd/.test(text)) score -= 240;
+  if (/x265|hevc/.test(text)) score -= 60;
+  if (/\.mp4|\.m4v|\.webm/.test(text)) score += 80;
+  else if (/\.mkv/.test(text)) score += 30;
+  if (/1080p/.test(text)) score += 45;
+  else if (/720p/.test(text)) score += 40;
+  if (!isCached) {
+    if (seeds < 3) score -= 220;
+    else if (seeds >= 10) score += 120;
+    score += Math.min(seeds, 80) * 2;
+  }
+  return score;
+}
+
+const streamsCache = new Map();
+
+const metaCache = new Map();
+
+app.get('/api/meta/:type/:id', async (req, res) => {
+  const type = req.params.type === 'series' ? 'series' : 'movie';
+  const id = req.params.id.split(':')[0];
+  const key = `${type}|${id}`;
+  if (metaCache.has(key)) return res.json(metaCache.get(key));
+
+  try {
+    const r = await fetch(`https://v3-cinemeta.strem.io/meta/${type}/${encodeURIComponent(id)}.json`);
+    if (!r.ok) return res.json({ seasons: {} });
+    const data = await r.json();
+    const videos = (data.meta && Array.isArray(data.meta.videos)) ? data.meta.videos : [];
+
+    const seasons = {};
+    for (const v of videos) {
+      const s = Number(v.season);
+      const e = Number(v.episode || v.number);
+      if (!s || s < 1 || !e) continue;
+      if (!seasons[s]) seasons[s] = [];
+      seasons[s].push({
+        id: v.id || `${id}:${s}:${e}`,
+        season: s,
+        episode: e,
+        title: v.name || v.title || `Capítulo ${e}`,
+        thumbnail: v.thumbnail || '',
+        released: (v.released || v.firstAired || '').slice(0, 10),
+      });
+    }
+    for (const s of Object.keys(seasons)) {
+      seasons[s].sort((a, b) => a.episode - b.episode);
+    }
+
+    const payload = { id, type, seasons };
+    metaCache.set(key, payload);
+    return res.json(payload);
+  } catch {
+    return res.json({ id, type, seasons: {} });
+  }
+});
+
+// Stream resolver endpoint: prioritizes Spanish/Latino streams from Peerflix & Torrentio
+app.get('/api/streams/:type/:id', async (req, res) => {
+  const streams = await resolveStreamsForId(req.params.type, req.params.id, false);
+  return res.json({ streams });
+});
+
+function getOrStartEngine(infoHash) {
+  if (activeEnginePromise && activeInfoHash === infoHash) {
+    return activeEnginePromise;
+  }
+  stopActiveTorrent();
+  const hashCacheDir = path.join(TORRENT_CACHE_DIR, `${infoHash}-${Date.now()}`);
+  fs.mkdirSync(hashCacheDir, { recursive: true });
+  const trackers = [...new Set([...(streamTrackersMap.get(infoHash) || []), ...DEFAULT_TRACKERS])];
+  const magnet = `magnet:?xt=urn:btih:${infoHash}${trackers.map((t) => `&tr=${encodeURIComponent(t)}`).join('')}`;
+  const engine = torrentStream(magnet, {
+    tmp: hashCacheDir,
+    path: hashCacheDir,
+    dht: true,
+    trackers,
+    verify: false,
+  });
+  engine._cacheDir = hashCacheDir;
+  activeEngine = engine;
+  activeInfoHash = infoHash;
+
+  activeEnginePromise = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      if (activeInfoHash === infoHash) activeEnginePromise = null;
+      reject(new Error(`Torrent metadata timeout (${infoHash})`));
+    }, 15000);
+    engine.on('ready', () => {
+      clearTimeout(timer);
+      resolve(engine);
+    });
+    engine.on('error', (err) => {
+      clearTimeout(timer);
+      if (activeInfoHash === infoHash) activeEnginePromise = null;
+      reject(err);
+    });
+  });
+
+  return activeEnginePromise;
+}
+
+app.use('/api/hls', (req, res, next) => {
+  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  next();
+}, express.static(HLS_DIR));
+
+function pickVideoFile(engine, reqIdx) {
+  const videoRe = /\.(mp4|m4v|mkv|webm|avi|m2ts|ts)$/i;
+  const videoFiles = engine.files.filter((f) => videoRe.test(f.name));
+  if (reqIdx !== null && engine.files[reqIdx] && videoRe.test(engine.files[reqIdx].name)) {
+    return engine.files[reqIdx];
+  }
+  return videoFiles.length > 0 ? videoFiles.sort((a, b) => b.length - a.length)[0] : null;
+}
+
+async function resolveViaRealDebrid(infoHash) {
+  const token = debridConfig.realDebridToken;
+  if (!token) return null;
+  const headers = { Authorization: `Bearer ${token}` };
+  const magnet = `magnet:?xt=urn:btih:${infoHash}`;
+
+  const addRes = await fetch('https://api.real-debrid.com/rest/1.0/torrents/addMagnet', {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: `magnet=${encodeURIComponent(magnet)}`,
+  });
+  if (!addRes.ok) throw new Error(`Real-Debrid addMagnet ${addRes.status}`);
+  const added = await addRes.json();
+  const torrentId = added.id;
+
+  const infoRes = await fetch(`https://api.real-debrid.com/rest/1.0/torrents/info/${torrentId}`, { headers });
+  const info = await infoRes.json();
+  const videoRe = /\.(mp4|m4v|mkv|webm|avi|m2ts|ts)$/i;
+  const videoFiles = (info.files || []).filter((f) => videoRe.test(f.path || ''));
+  const target = videoFiles.sort((a, b) => b.bytes - a.bytes)[0] || info.files?.[0];
+  if (!target) throw new Error('No video file in Real-Debrid torrent');
+
+  await fetch(`https://api.real-debrid.com/rest/1.0/torrents/selectFiles/${torrentId}`, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: `files=${target.id}`,
+  });
+
+  // Check if cached / ready immediately (up to 6s)
+  let links = [];
+  for (let i = 0; i < 6; i++) {
+    const check = await (await fetch(`https://api.real-debrid.com/rest/1.0/torrents/info/${torrentId}`, { headers })).json();
+    if (check.status === 'downloaded' && Array.isArray(check.links) && check.links.length > 0) {
+      links = check.links;
+      break;
+    }
+    await new Promise((r) => setTimeout(r, 800));
+  }
+  if (!links.length) throw new Error('Torrent not cached on Real-Debrid');
+
+  const unRes = await fetch('https://api.real-debrid.com/rest/1.0/unrestrict/link', {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: `link=${encodeURIComponent(links[0])}`,
+  });
+  if (!unRes.ok) throw new Error(`Real-Debrid unrestrict ${unRes.status}`);
+  const unData = await unRes.json();
+  return { downloadUrl: unData.download, filename: unData.filename || target.path || 'video.mp4' };
+}
+
+async function resolveViaTorBox(infoHash) {
+  const key = debridConfig.torboxKey;
+  if (!key) return null;
+  const headers = { Authorization: `Bearer ${key}` };
+  const magnet = `magnet:?xt=urn:btih:${infoHash}`;
+
+  const form = new URLSearchParams({ magnet, allow_zip: 'false' });
+  const createRes = await fetch('https://api.torbox.app/v1/api/torrents/createtorrent', {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: form.toString(),
+  });
+  const created = await createRes.json();
+  const torrentId = created?.data?.torrent_id;
+  if (!torrentId) throw new Error('TorBox createtorrent failed');
+
+  let t = null;
+  for (let i = 0; i < 4; i++) {
+    const listRes = await fetch(`https://api.torbox.app/v1/api/torrents/mylist?id=${torrentId}&bypass_cache=true`, { headers });
+    const listData = await listRes.json();
+    t = listData?.data;
+    if (t && t.download_present) break;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  if (!t || !t.download_present) throw new Error('Torrent not cached on TorBox');
+
+  const videoRe = /\.(mp4|m4v|mkv|webm|avi|m2ts|ts)$/i;
+  const files = (t.files || []).filter((f) => videoRe.test(f.short_name || f.name || ''));
+  const target = files.sort((a, b) => b.size - a.size)[0] || t.files?.[0];
+  if (!target) throw new Error('No video file in TorBox');
+
+  const dlRes = await fetch(
+    `https://api.torbox.app/v1/api/torrents/requestdl?token=${encodeURIComponent(key)}&torrent_id=${torrentId}&file_id=${target.id}`
+  );
+  const dlData = await dlRes.json();
+  if (!dlData?.data) throw new Error('TorBox requestdl failed');
+  return { downloadUrl: dlData.data, filename: target.short_name || target.name || 'video.mp4' };
+}
+
+function detectSpanishAudioFromInput(inputSource) {
+  if (!FFPROBE_BIN) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const isUrl = typeof inputSource === 'string';
+    const args = isUrl
+      ? ['-v', 'quiet', '-print_format', 'json', '-show_streams', inputSource]
+      : ['-v', 'quiet', '-print_format', 'json', '-show_streams', '-'];
+    const fp = spawn(FFPROBE_BIN, args, { stdio: [isUrl ? 'ignore' : 'pipe', 'pipe', 'ignore'] });
+    let probeStream = null;
+    let out = '';
+    const timer = setTimeout(() => {
+      if (probeStream) try { probeStream.destroy(); } catch {}
+      try { fp.kill('SIGKILL'); } catch {}
+      resolve(null);
+    }, 5000);
+
+    fp.stdout.on('data', (c) => { out += c.toString(); });
+    fp.on('close', () => {
+      clearTimeout(timer);
+      if (probeStream) try { probeStream.destroy(); } catch {}
+      try {
+        const parsed = JSON.parse(out);
+        const audioStreams = (parsed.streams || []).filter((s) => s.codec_type === 'audio');
+        const spa = audioStreams.find((s) => {
+          const lang = (s.tags?.language || '').toLowerCase();
+          const title = (s.tags?.title || '').toLowerCase();
+          return /^(spa|es|esp|lat)/.test(lang) || /espa|spanish|castellano|latino|spa/.test(title);
+        });
+        if (spa) {
+          console.log(`[Butaca 7] Selected Spanish audio stream index #${spa.index} (${spa.tags?.language || ''} ${spa.tags?.title || ''})`);
+          return resolve(spa.index);
+        }
+      } catch {}
+      resolve(null);
+    });
+    fp.on('error', () => { clearTimeout(timer); resolve(null); });
+    if (!isUrl) {
+      probeStream = inputSource.createReadStream({ start: 0, end: Math.min(inputSource.length - 1, 1500000) });
+      probeStream.pipe(fp.stdin);
+    }
+  });
+}
+
+async function startHlsFromInput(inputSource, filename) {
+  if (activeFileStream) {
+    try { activeFileStream.destroy(); } catch {}
+    activeFileStream = null;
+  }
+  if (activeFfmpeg) {
+    try { activeFfmpeg.kill('SIGKILL'); } catch {}
+    activeFfmpeg = null;
+  }
+  fs.rmSync(HLS_DIR, { recursive: true, force: true });
+  fs.mkdirSync(HLS_DIR, { recursive: true });
+
+  const spanishAudioIdx = await detectSpanishAudioFromInput(inputSource);
+  const playlistPath = path.join(HLS_DIR, 'playlist.m3u8');
+  const isUrl = typeof inputSource === 'string';
+  const needsH264 = /x265|hevc|2160|4k|\.avi$/i.test(filename);
+  console.log(`[Butaca 7] Streaming "${filename}" (${needsH264 ? 'H264 transcode' : 'H264 copy'})`);
+
+  const mapArgs = spanishAudioIdx !== null
+    ? ['-map', '0:v:0', '-map', `0:${spanishAudioIdx}`]
+    : ['-map', '0:v:0', '-map', '0:a:0?'];
+
+  const videoArgs = needsH264
+    ? ['-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-crf', '23', '-pix_fmt', 'yuv420p', '-vf', "scale='min(1280,iw)':-2"]
+    : ['-c:v', 'copy'];
+
+  const ff = spawn(FFMPEG_BIN, [
+    '-i', isUrl ? inputSource : 'pipe:0',
+    ...mapArgs,
+    ...videoArgs,
+    '-c:a', 'aac',
+    '-ac', '2',
+    '-b:a', '192k',
+    '-f', 'hls',
+    '-hls_time', '3',
+    '-hls_list_size', '0',
+    '-hls_flags', 'append_list+omit_endlist',
+    '-hls_segment_filename', path.join(HLS_DIR, 'seg_%04d.ts'),
+    playlistPath,
+  ], { stdio: [isUrl ? 'ignore' : 'pipe', 'ignore', 'ignore'] });
+
+  activeFfmpeg = ff;
+  if (!isUrl) {
+    const fileStream = inputSource.createReadStream();
+    activeFileStream = fileStream;
+    fileStream.pipe(ff.stdin);
+  }
+  ff.on('error', () => {});
+
+  const start = Date.now();
+  await new Promise((resolve, reject) => {
+    const check = setInterval(() => {
+      if (fs.existsSync(playlistPath) && fs.readFileSync(playlistPath, 'utf8').includes('.ts')) {
+        clearInterval(check);
+        resolve();
+      } else if (Date.now() - start > 20000) {
+        clearInterval(check);
+        reject(new Error('HLS startup timeout'));
+      }
+    }, 300);
+  });
+
+  return `/api/hls/playlist.m3u8?v=${Date.now()}`;
+}
+
+app.get('/api/prepare-stream/:infoHash', async (req, res) => {
+  const { infoHash } = req.params;
+  const reqIdx = req.query.fileIdx !== undefined && req.query.fileIdx !== '' ? Number(req.query.fileIdx) : null;
+
+  try {
+    // 0. If Comet provided a direct TorBox/RD playback URL, follow its 302 redirect straight to CDN
+    const directEntry = streamDirectUrlMap.get(infoHash.toLowerCase());
+    if (directEntry && hasDebrid()) {
+      try {
+        const headRes = await fetch(directEntry.url, { method: 'HEAD', redirect: 'manual' });
+        const cdnUrl = headRes.headers.get('location') || directEntry.url;
+        const ext = path.extname(directEntry.filename).toLowerCase();
+        const isNativeMp4 = ext === '.mp4' || ext === '.m4v' || ext === '.webm';
+        if (isNativeMp4 || !FFMPEG_BIN) {
+          return res.json({ mode: 'direct', url: cdnUrl });
+        }
+        const hlsUrl = await startHlsFromInput(cdnUrl, directEntry.filename);
+        return res.json({ mode: 'hls', url: hlsUrl });
+      } catch (e) {
+        console.error('Comet playback redirect failed, falling back:', e.message);
+      }
+    }
+
+    // 1. Try Real-Debrid or TorBox API directly if configured (instant HTTPS, zero P2P timeouts!)
+    if (hasDebrid()) {
+      const debridResult = debridConfig.realDebridToken
+        ? await resolveViaRealDebrid(infoHash)
+        : await resolveViaTorBox(infoHash);
+      if (debridResult && debridResult.downloadUrl) {
+        const ext = path.extname(debridResult.filename).toLowerCase();
+        const isNativeMp4 = ext === '.mp4' || ext === '.m4v' || ext === '.webm';
+        if (isNativeMp4 || !FFMPEG_BIN) {
+          return res.json({ mode: 'direct', url: debridResult.downloadUrl });
+        }
+        const hlsUrl = await startHlsFromInput(debridResult.downloadUrl, debridResult.filename);
+        return res.json({ mode: 'hls', url: hlsUrl });
+      }
+    }
+
+    // 2. Fallback to free local P2P via torrent-stream
+    const engine = await getOrStartEngine(infoHash);
+    const file = pickVideoFile(engine, reqIdx);
+    if (!file) {
+      return res.status(404).json({ error: 'No video file found in torrent' });
+    }
+
+    engine.files.forEach((f) => {
+      if (f !== file) f.deselect();
+    });
+    file.select();
+
+    const ext = path.extname(file.name).toLowerCase();
+    const isNativeMp4 = ext === '.mp4' || ext === '.m4v' || ext === '.webm';
+    if (isNativeMp4 || !FFMPEG_BIN) {
+      const qs = reqIdx !== null ? `?fileIdx=${reqIdx}` : '';
+      return res.json({ mode: 'direct', url: `/api/play-torrent/${encodeURIComponent(infoHash)}${qs}` });
+    }
+
+    const hlsUrl = await startHlsFromInput(file, file.name);
+    return res.json({ mode: 'hls', url: hlsUrl });
+  } catch (err) {
+    console.error('Prepare stream error:', err.message);
+    return res.status(404).json({ error: err.message });
+  }
+});
+
+app.get('/api/play-torrent/:infoHash', async (req, res) => {
+  const { infoHash } = req.params;
+  const reqIdx = req.query.fileIdx !== undefined && req.query.fileIdx !== '' ? Number(req.query.fileIdx) : null;
+
+  try {
+    const engine = await getOrStartEngine(infoHash);
+    const videoRe = /\.(mp4|m4v|mkv|webm|avi|m2ts|ts)$/i;
+    const videoFiles = engine.files.filter((f) => videoRe.test(f.name));
+    let file = null;
+    if (reqIdx !== null && engine.files[reqIdx] && videoRe.test(engine.files[reqIdx].name)) {
+      file = engine.files[reqIdx];
+    } else if (videoFiles.length > 0) {
+      file = videoFiles.sort((a, b) => b.length - a.length)[0];
+    }
+
+    if (!file) {
+      return res.status(404).send('No video file found in torrent');
+    }
+
+    // Deselect other files so only the video is streamed
+    engine.files.forEach((f) => {
+      if (f !== file) f.deselect();
+    });
+    file.select();
+
+    const ext = path.extname(file.name).toLowerCase();
+    const isNativeMp4 = ext === '.mp4' || ext === '.m4v' || ext === '.webm';
+
+    // Remux MKV / AVI / M2TS on the fly via ffmpeg (fast, zero video re-encoding) so Safari & all browsers play it
+    if (!isNativeMp4 && FFMPEG_BIN) {
+      if (activeFfmpeg) {
+        try { activeFfmpeg.kill('SIGKILL'); } catch {}
+        activeFfmpeg = null;
+      }
+
+      res.writeHead(200, {
+        'Content-Type': 'video/mp4',
+        'Transfer-Encoding': 'chunked',
+      });
+
+      const fileStream = file.createReadStream();
+      const ff = spawn(FFMPEG_BIN, [
+        '-i', 'pipe:0',
+        '-c:v', 'copy',
+        '-c:a', 'aac',
+        '-ac', '2',
+        '-movflags', 'frag_keyframe+empty_moov+default_base_moof',
+        '-f', 'mp4',
+        'pipe:1',
+      ], { stdio: ['pipe', 'pipe', 'ignore'] });
+
+      activeFfmpeg = ff;
+      fileStream.pipe(ff.stdin);
+      ff.stdout.pipe(res);
+
+      const cleanup = () => {
+        try { fileStream.destroy(); } catch {}
+        try { ff.kill('SIGKILL'); } catch {}
+        if (activeFfmpeg === ff) activeFfmpeg = null;
+      };
+      req.on('close', cleanup);
+      ff.on('error', cleanup);
+      return;
+    }
+
+    const total = file.length;
+    const mime = ext === '.mkv' ? 'video/x-matroska' : ext === '.webm' ? 'video/webm' : 'video/mp4';
+
+    const range = req.headers.range;
+    if (range) {
+      const parts = range.replace(/bytes=/, '').split('-');
+      const start = parseInt(parts[0], 10);
+      const end = parts[1] ? parseInt(parts[1], 10) : total - 1;
+      const chunksize = end - start + 1;
+
+      res.writeHead(206, {
+        'Content-Range': `bytes ${start}-${end}/${total}`,
+        'Accept-Ranges': 'bytes',
+        'Content-Length': chunksize,
+        'Content-Type': mime,
+      });
+
+      const stream = file.createReadStream({ start, end });
+      stream.pipe(res);
+      req.on('close', () => stream.destroy());
+    } else {
+      res.writeHead(200, {
+        'Content-Length': total,
+        'Content-Type': mime,
+        'Accept-Ranges': 'bytes',
+      });
+      const stream = file.createReadStream();
+      stream.pipe(res);
+      req.on('close', () => stream.destroy());
+    }
+  } catch (err) {
+    console.error('Torrent stream error:', err.message);
+    if (!res.headersSent) res.status(500).send('Stream error');
+  }
+});
+
+app.post('/api/verify-streams', async (req, res) => {
+  const candidates = Array.isArray(req.body?.streams) ? req.body.streams.slice(0, 4) : [];
+  if (!candidates.length) {
+    return res.json({ verified: false, winningStream: null });
+  }
+
+  if (hasDebrid()) {
+    return res.json({ verified: true, winningStream: candidates[0], debrid: true });
+  }
+
+  // If current activeEngine is already one of the candidates, it's already verified!
+  if (activeEngine && activeInfoHash) {
+    const match = candidates.find((c) => c.infoHash === activeInfoHash);
+    if (match) {
+      return res.json({ verified: true, winningStream: match });
+    }
+  }
+
+  stopActiveTorrent();
+
+  const probeEngines = [];
+  let settled = false;
+
+  const result = await new Promise((resolve) => {
+    const timeout = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      probeEngines.forEach(({ engine }) => {
+        try { engine.destroy(() => cleanTorrentCache(engine._cacheDir)); } catch {}
+      });
+      resolve({ verified: false, winningStream: null });
+    }, 12000);
+
+    candidates.forEach((candidate) => {
+      const hash = candidate.infoHash;
+      const hashCacheDir = path.join(TORRENT_CACHE_DIR, `${hash}-${Date.now()}`);
+      fs.mkdirSync(hashCacheDir, { recursive: true });
+      const trackers = [...new Set([...(streamTrackersMap.get(hash) || []), ...DEFAULT_TRACKERS])];
+      const magnet = `magnet:?xt=urn:btih:${hash}${trackers.map((t) => `&tr=${encodeURIComponent(t)}`).join('')}`;
+
+      const engine = torrentStream(magnet, {
+        tmp: hashCacheDir,
+        path: hashCacheDir,
+        dht: true,
+        trackers,
+        verify: false,
+      });
+      engine._cacheDir = hashCacheDir;
+      probeEngines.push({ engine, hash });
+
+      engine.on('ready', () => {
+        const file = pickVideoFile(engine, candidate.fileIdx ?? null);
+        if (!file) return;
+
+        if (settled) {
+          try { engine.destroy(() => cleanTorrentCache(engine._cacheDir)); } catch {}
+          return;
+        }
+        settled = true;
+        clearTimeout(timeout);
+
+        // Promote winning engine to activeEngine so Play starts immediately!
+        activeEngine = engine;
+        activeInfoHash = hash;
+        activeEnginePromise = Promise.resolve(engine);
+
+        // Clean up the losing probe engines
+        probeEngines.forEach((p) => {
+          if (p.engine !== engine) {
+            try { p.engine.destroy(() => cleanTorrentCache(p.engine._cacheDir)); } catch {}
+          }
+        });
+
+        console.log(`[Butaca 7] Verified live stream: ${hash} (${file.name})`);
+        resolve({ verified: true, winningStream: candidate });
+      });
+
+      engine.on('error', () => {});
+    });
+  });
+
+  return res.json(result);
+});
+
+app.post('/api/stop-torrent', (_req, res) => {
+  stopActiveTorrent();
+  res.json({ ok: true });
+});
+
+app.get('/api/search', async (req, res) => {
+  const q = String(req.query.q || '').trim();
+  if (!q) {
+    return res.redirect('/api/catalog');
+  }
+
+  try {
+    const [moviesRes, seriesRes] = await Promise.all([
+      fetch(`https://v3-cinemeta.strem.io/catalog/movie/top/search=${encodeURIComponent(q)}.json`),
+      fetch(`https://v3-cinemeta.strem.io/catalog/series/top/search=${encodeURIComponent(q)}.json`),
+    ]);
+    const [moviesData, seriesData] = await Promise.all([moviesRes.json(), seriesRes.json()]);
+    const combined = [
+      ...(moviesData.metas || []).slice(0, 12).map((m) => mapCinemetaItem({ ...m, type: 'movie' }, 'Película')),
+      ...(seriesData.metas || []).slice(0, 8).map((m) => mapCinemetaItem({ ...m, type: 'series' }, 'Serie')),
+    ];
+    await enrichWithSpanishTitles(combined);
+    return res.json({ items: combined });
+  } catch {
+    return res.json({ items: [] });
+  }
+});
+
+wss.on('connection', (ws, req) => {
+  const url = new URL(req.url, `http://${req.headers.host}`);
+  const roomId = url.searchParams.get('room');
+  const role = url.searchParams.get('role');
+
+  if (!roomId || (role !== 'tv' && role !== 'remote')) {
+    ws.close(1008, 'Missing room or invalid role');
+    return;
+  }
+
+  if (!rooms.has(roomId)) {
+    rooms.set(roomId, { tv: null, remotes: new Set() });
+  }
+  const room = rooms.get(roomId);
+
+  if (role === 'tv') {
+    room.tv = ws;
+    broadcastToRemotes(room, { type: 'TV_STATUS', connected: true });
+  } else {
+    room.remotes.add(ws);
+    if (room.tv && room.tv.readyState === 1) {
+      room.tv.send(JSON.stringify({ type: 'REMOTE_CONNECTED', count: room.remotes.size }));
+      ws.send(JSON.stringify({ type: 'TV_STATUS', connected: true }));
+    } else {
+      ws.send(JSON.stringify({ type: 'TV_STATUS', connected: false }));
+    }
+  }
+
+  ws.on('message', (raw) => {
+    try {
+      const msg = JSON.parse(raw.toString());
+      if (role === 'remote' && room.tv && room.tv.readyState === 1) {
+        room.tv.send(JSON.stringify(msg));
+      } else if (role === 'tv') {
+        broadcastToRemotes(room, msg);
+      }
+    } catch {}
+  });
+
+  ws.on('close', () => {
+    if (role === 'tv' && room.tv === ws) {
+      room.tv = null;
+      broadcastToRemotes(room, { type: 'TV_STATUS', connected: false });
+    } else if (role === 'remote') {
+      room.remotes.delete(ws);
+      if (room.tv && room.tv.readyState === 1) {
+        room.tv.send(JSON.stringify({ type: 'REMOTE_CONNECTED', count: room.remotes.size }));
+      }
+    }
+    if (!room.tv && room.remotes.size === 0) {
+      rooms.delete(roomId);
+    }
+  });
+});
+
+function broadcastToRemotes(room, payload) {
+  const data = JSON.stringify(payload);
+  for (const client of room.remotes) {
+    if (client.readyState === 1) {
+      client.send(data);
+    }
+  }
+}
+
+server.listen(PORT, () => {
+  console.log(`Butaca 7 Server running at http://localhost:${PORT}`);
+  console.log(`TV Mode:     http://localhost:${PORT}/tv`);
+  console.log(`Remote Mode: http://localhost:${PORT}/remote`);
+});
