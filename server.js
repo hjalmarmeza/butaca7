@@ -630,8 +630,9 @@ app.get('/api/catalog', async (req, res) => {
       await enrichWithSpanishTitles(items);
     }
 
-    // Only pre-filter upfront in free P2P mode; with TorBox/Debrid, Comet+TorBox covers ~95% in 0.5s on click!
-    if (!hasDebrid() && items.length > 0) {
+    // Always filter curated Novelas/Cristianas so dead titles like Rubí never appear;
+    // standard movies/series resolve instantly via Comet+TorBox on click.
+    if ((!hasDebrid() || custom === 'novelas') && items.length > 0) {
       items = await filterPlayableItems(items);
     }
 
@@ -894,20 +895,20 @@ async function resolveViaTorBox(infoHash) {
   return { downloadUrl: dlData.data, filename: target.short_name || target.name || 'video.mp4' };
 }
 
-function detectSpanishAudioFromInput(inputSource) {
-  if (!FFPROBE_BIN) return Promise.resolve(null);
+function probeMediaInfo(inputSource) {
+  if (!FFPROBE_BIN) return Promise.resolve({ spaIndex: null, duration: 0 });
   return new Promise((resolve) => {
     const isUrl = typeof inputSource === 'string';
     const args = isUrl
-      ? ['-v', 'quiet', '-print_format', 'json', '-show_streams', inputSource]
-      : ['-v', 'quiet', '-print_format', 'json', '-show_streams', '-'];
+      ? ['-v', 'quiet', '-print_format', 'json', '-show_format', '-show_streams', inputSource]
+      : ['-v', 'quiet', '-print_format', 'json', '-show_format', '-show_streams', '-'];
     const fp = spawn(FFPROBE_BIN, args, { stdio: [isUrl ? 'ignore' : 'pipe', 'pipe', 'ignore'] });
     let probeStream = null;
     let out = '';
     const timer = setTimeout(() => {
       if (probeStream) try { probeStream.destroy(); } catch {}
       try { fp.kill('SIGKILL'); } catch {}
-      resolve(null);
+      resolve({ spaIndex: null, duration: 0 });
     }, 5000);
 
     fp.stdout.on('data', (c) => { out += c.toString(); });
@@ -916,6 +917,7 @@ function detectSpanishAudioFromInput(inputSource) {
       if (probeStream) try { probeStream.destroy(); } catch {}
       try {
         const parsed = JSON.parse(out);
+        const duration = Math.floor(parseFloat(parsed.format?.duration || '0') || 0);
         const audioStreams = (parsed.streams || []).filter((s) => s.codec_type === 'audio');
         const spa = audioStreams.find((s) => {
           const lang = (s.tags?.language || '').toLowerCase();
@@ -924,12 +926,13 @@ function detectSpanishAudioFromInput(inputSource) {
         });
         if (spa) {
           console.log(`[Butaca 7] Selected Spanish audio stream index #${spa.index} (${spa.tags?.language || ''} ${spa.tags?.title || ''})`);
-          return resolve(spa.index);
+          return resolve({ spaIndex: spa.index, duration });
         }
+        return resolve({ spaIndex: null, duration });
       } catch {}
-      resolve(null);
+      resolve({ spaIndex: null, duration: 0 });
     });
-    fp.on('error', () => { clearTimeout(timer); resolve(null); });
+    fp.on('error', () => { clearTimeout(timer); resolve({ spaIndex: null, duration: 0 }); });
     if (!isUrl) {
       probeStream = inputSource.createReadStream({ start: 0, end: Math.min(inputSource.length - 1, 1500000) });
       probeStream.pipe(fp.stdin);
@@ -937,7 +940,7 @@ function detectSpanishAudioFromInput(inputSource) {
   });
 }
 
-async function startHlsFromInput(inputSource, filename) {
+async function startHlsFromInput(inputSource, filename, seekSec = 0) {
   if (activeFileStream) {
     try { activeFileStream.destroy(); } catch {}
     activeFileStream = null;
@@ -949,11 +952,11 @@ async function startHlsFromInput(inputSource, filename) {
   fs.rmSync(HLS_DIR, { recursive: true, force: true });
   fs.mkdirSync(HLS_DIR, { recursive: true });
 
-  const spanishAudioIdx = await detectSpanishAudioFromInput(inputSource);
+  const { spaIndex: spanishAudioIdx, duration } = await probeMediaInfo(inputSource);
   const playlistPath = path.join(HLS_DIR, 'playlist.m3u8');
   const isUrl = typeof inputSource === 'string';
   const needsH264 = /x265|hevc|2160|4k|\.avi$/i.test(filename);
-  console.log(`[Butaca 7] Streaming "${filename}" (${needsH264 ? 'H264 transcode' : 'H264 copy'})`);
+  console.log(`[Butaca 7] Streaming "${filename}" (${needsH264 ? 'H264 transcode' : 'H264 copy'})${seekSec > 0 ? ` from ${seekSec}s` : ''}`);
 
   const mapArgs = spanishAudioIdx !== null
     ? ['-map', '0:v:0', '-map', `0:${spanishAudioIdx}`]
@@ -963,7 +966,10 @@ async function startHlsFromInput(inputSource, filename) {
     ? ['-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-crf', '23', '-pix_fmt', 'yuv420p', '-vf', "scale='min(1280,iw)':-2"]
     : ['-c:v', 'copy'];
 
+  const seekArgs = seekSec > 0 && isUrl ? ['-ss', String(seekSec)] : [];
+
   const ff = spawn(FFMPEG_BIN, [
+    ...seekArgs,
     '-i', isUrl ? inputSource : 'pipe:0',
     ...mapArgs,
     ...videoArgs,
@@ -999,12 +1005,13 @@ async function startHlsFromInput(inputSource, filename) {
     }, 300);
   });
 
-  return `/api/hls/playlist.m3u8?v=${Date.now()}`;
+  return { url: `/api/hls/playlist.m3u8?v=${Date.now()}`, duration, seekOffset: seekSec };
 }
 
 app.get('/api/prepare-stream/:infoHash', async (req, res) => {
   const { infoHash } = req.params;
   const reqIdx = req.query.fileIdx !== undefined && req.query.fileIdx !== '' ? Number(req.query.fileIdx) : null;
+  const seekSec = req.query.seek ? Math.max(0, Math.floor(Number(req.query.seek))) : 0;
 
   try {
     // 0. If Comet provided a direct TorBox/RD playback URL, follow its 302 redirect straight to CDN
@@ -1018,8 +1025,8 @@ app.get('/api/prepare-stream/:infoHash', async (req, res) => {
         if (isNativeMp4 || !FFMPEG_BIN) {
           return res.json({ mode: 'direct', url: cdnUrl });
         }
-        const hlsUrl = await startHlsFromInput(cdnUrl, directEntry.filename);
-        return res.json({ mode: 'hls', url: hlsUrl });
+        const hlsInfo = await startHlsFromInput(cdnUrl, directEntry.filename, seekSec);
+        return res.json({ mode: 'hls', ...hlsInfo });
       } catch (e) {
         console.error('Comet playback redirect failed, falling back:', e.message);
       }
@@ -1036,8 +1043,8 @@ app.get('/api/prepare-stream/:infoHash', async (req, res) => {
         if (isNativeMp4 || !FFMPEG_BIN) {
           return res.json({ mode: 'direct', url: debridResult.downloadUrl });
         }
-        const hlsUrl = await startHlsFromInput(debridResult.downloadUrl, debridResult.filename);
-        return res.json({ mode: 'hls', url: hlsUrl });
+        const hlsInfo = await startHlsFromInput(debridResult.downloadUrl, debridResult.filename, seekSec);
+        return res.json({ mode: 'hls', ...hlsInfo });
       }
     }
 
@@ -1060,8 +1067,8 @@ app.get('/api/prepare-stream/:infoHash', async (req, res) => {
       return res.json({ mode: 'direct', url: `/api/play-torrent/${encodeURIComponent(infoHash)}${qs}` });
     }
 
-    const hlsUrl = await startHlsFromInput(file, file.name);
-    return res.json({ mode: 'hls', url: hlsUrl });
+    const hlsInfo = await startHlsFromInput(file, file.name, 0);
+    return res.json({ mode: 'hls', ...hlsInfo });
   } catch (err) {
     console.error('Prepare stream error:', err.message);
     return res.status(404).json({ error: err.message });

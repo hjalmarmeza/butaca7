@@ -412,8 +412,9 @@
   <div id="virtual-cursor"></div>
 
   <header class="topbar">
-    <div style="display:flex;align-items:center;gap:12px;">
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
       <div class="brand">BUTACA<span>7</span></div>
+      <input id="tv-search-input" type="search" placeholder="🔍 Buscar película, serie o anime..." style="background:rgba(18,21,30,0.92);color:#fff;border:1px solid rgba(255,255,255,0.18);padding:8px 14px;border-radius:10px;font-size:14px;width:270px;outline:none;" />
       <button id="toggle-hide-unavail" style="background:rgba(255,255,255,0.1);color:#e2e8f0;border:1px solid rgba(255,255,255,0.15);padding:7px 14px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;">Ocultar sin fuentes: NO</button>
       <button id="btn-debrid-cfg" style="background:rgba(255,255,255,0.1);color:#e2e8f0;border:1px solid rgba(255,255,255,0.15);padding:7px 14px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;">⚙ Debrid</button>
     </div>
@@ -498,6 +499,20 @@
     </div>
     <div class="player-status" id="player-status">Buscando fuentes en español...</div>
     <video id="video-player" controls autoplay playsinline></video>
+    <div id="player-seekbar" class="player-header" style="top:auto;bottom:0;background:linear-gradient(0deg,rgba(8,9,13,0.95) 0%,rgba(8,9,13,0) 100%);flex-direction:column;gap:8px;align-items:stretch;">
+      <div style="display:flex;align-items:center;gap:12px;">
+        <span id="seek-cur" style="font-size:12px;font-family:monospace;min-width:52px;">0:00</span>
+        <input id="seek-slider" type="range" min="0" max="100" value="0" style="flex:1;accent-color:var(--accent);cursor:pointer;" />
+        <span id="seek-dur" style="font-size:12px;font-family:monospace;min-width:52px;text-align:right;">0:00</span>
+      </div>
+      <div style="display:flex;justify-content:center;gap:10px;">
+        <button class="btn-source" onclick="jumpVideo(-300)">⏪ -5 min</button>
+        <button class="btn-source" onclick="jumpVideo(-30)">⏪ -30s</button>
+        <button class="btn-source active" onclick="if(video.paused) video.play(); else video.pause();">⏯ Play / Pausa</button>
+        <button class="btn-source" onclick="jumpVideo(30)">+30s ⏩</button>
+        <button class="btn-source" onclick="jumpVideo(300)">+5 min ⏩</button>
+      </div>
+    </div>
   </div>
 
   <script>
@@ -591,12 +606,73 @@
       tryNextSource();
     });
 
+    const seekbarEl = document.getElementById('player-seekbar');
+    const seekSlider = document.getElementById('seek-slider');
+    const seekCurEl = document.getElementById('seek-cur');
+    const seekDurEl = document.getElementById('seek-dur');
+    let hlsTotalDuration = 0;
+    let hlsSeekOffset = 0;
+    let isSeekingSlider = false;
+
+    function getAbsoluteTime() {
+      return hlsSeekOffset + (video.currentTime || 0);
+    }
+
+    function updateSeekUI() {
+      if (isSeekingSlider) return;
+      const total = hlsTotalDuration || (isFinite(video.duration) ? Math.floor(video.duration) : 0);
+      const cur = Math.floor(getAbsoluteTime());
+      seekCurEl.textContent = formatTime(cur);
+      seekDurEl.textContent = total > 0 ? formatTime(total) : '--:--';
+      if (total > 0) {
+        seekSlider.max = total;
+        seekSlider.value = Math.min(total, cur);
+      }
+    }
+
+    video.addEventListener('timeupdate', updateSeekUI);
+
+    function jumpToAbsoluteSecond(targetSec) {
+      const target = Math.max(0, Math.floor(targetSec));
+      const activeStream = currentStreams[currentStreamIdx];
+      if (!activeStream) return;
+
+      // If direct MP4 or already inside current HLS buffered window, seek natively
+      if (hlsSeekOffset === 0 && isFinite(video.duration) && target < video.duration - 2 && !hlsTotalDuration) {
+        video.currentTime = target;
+        return;
+      }
+      const relative = target - hlsSeekOffset;
+      if (relative >= 0 && video.buffered.length > 0 && relative <= video.buffered.end(video.buffered.length - 1)) {
+        video.currentTime = relative;
+        return;
+      }
+      // Otherwise jump ffmpeg directly to target second via ?seek=
+      selectTorrentStream(activeStream, target);
+    }
+
+    function jumpVideo(deltaSec) {
+      jumpToAbsoluteSecond(getAbsoluteTime() + deltaSec);
+      showPlayerControls();
+    }
+
+    seekSlider.addEventListener('input', () => {
+      isSeekingSlider = true;
+      seekCurEl.textContent = formatTime(Number(seekSlider.value));
+    });
+    seekSlider.addEventListener('change', () => {
+      isSeekingSlider = false;
+      jumpToAbsoluteSecond(Number(seekSlider.value));
+    });
+
     function showPlayerControls() {
       playerHeader.classList.remove('hidden');
+      seekbarEl.classList.remove('hidden');
       clearTimeout(hideControlsTimer);
       hideControlsTimer = setTimeout(() => {
         if (overlay.classList.contains('active')) {
           playerHeader.classList.add('hidden');
+          seekbarEl.classList.add('hidden');
         }
       }, 2500);
     }
@@ -645,8 +721,7 @@
           if (video.paused) video.play(); else video.pause();
           showPlayerControls();
         } else if (msg.type === 'SEEK') {
-          video.currentTime = Math.max(0, video.currentTime + (msg.seconds || 0));
-          showPlayerControls();
+          jumpVideo(msg.seconds || 0);
         } else if (msg.type === 'TOGGLE_MUTE') {
           video.muted = !video.muted;
           showPlayerControls();
@@ -701,8 +776,9 @@
       }
     });
     video.addEventListener('timeupdate', () => {
-      if (activePlayMeta && Math.floor(video.currentTime) % 5 === 0) {
-        saveProgress(activePlayMeta, video.currentTime, video.duration);
+      const abs = getAbsoluteTime();
+      if (activePlayMeta && Math.floor(abs) % 5 === 0) {
+        saveProgress(activePlayMeta, abs, hlsTotalDuration || video.duration);
       }
     });
 
@@ -877,14 +953,21 @@
       detailModal.classList.remove('active');
     }
 
-    async function selectTorrentStream(stream) {
+    async function selectTorrentStream(stream, seekSec = 0) {
       destroyHls();
       video.pause();
       video.removeAttribute('src');
       video.load();
-      playerStatus.textContent = 'Preparando video en alta velocidad...';
+      hlsSeekOffset = seekSec || 0;
+      playerStatus.textContent = seekSec > 0
+        ? `Saltando a ${formatTime(seekSec)}...`
+        : 'Preparando video en alta velocidad...';
       playerStatus.classList.add('visible');
-      const qs = stream.fileIdx !== null && stream.fileIdx !== undefined ? `?fileIdx=${stream.fileIdx}` : '';
+
+      const params = new URLSearchParams();
+      if (stream.fileIdx !== null && stream.fileIdx !== undefined) params.set('fileIdx', stream.fileIdx);
+      if (seekSec > 0) params.set('seek', String(seekSec));
+      const qs = params.toString() ? `?${params.toString()}` : '';
 
       try {
         const res = await fetch(`/api/prepare-stream/${encodeURIComponent(stream.infoHash)}${qs}`);
@@ -893,6 +976,8 @@
           return;
         }
         const data = await res.json();
+        hlsTotalDuration = data.duration || 0;
+        hlsSeekOffset = data.seekOffset || 0;
         if (data.mode === 'hls') {
           if (video.canPlayType('application/vnd.apple.mpegurl')) {
             video.src = data.url;
@@ -906,6 +991,8 @@
             tryNextSource();
           }
         } else if (data.url) {
+          hlsTotalDuration = 0;
+          hlsSeekOffset = 0;
           video.src = data.url;
           video.play().catch(() => {});
         } else {
@@ -938,7 +1025,7 @@
         btn.className = 'btn-source active';
         btn.textContent = `${preverifiedStream.isSpanish ? '🇪🇸 ' : ''}Fuente Verificada`;
         sourceButtons.appendChild(btn);
-        selectTorrentStream(preverifiedStream);
+        selectTorrentStream(preverifiedStream, pendingSeekTime);
         return;
       }
 
@@ -974,7 +1061,7 @@
           sourceButtons.appendChild(btn);
         });
 
-        selectTorrentStream(currentStreams[0]);
+        selectTorrentStream(currentStreams[0], pendingSeekTime);
       } catch {
         playerStatus.textContent = 'Error al consultar fuentes.';
       }
@@ -1108,19 +1195,51 @@
 
     const CATEGORIES = [
       { label: 'Tendencias en Butaca 7', type: 'movie', genre: '' },
+      { label: 'Series Policiales y Crimen (Criminal Minds, CSI...)', type: 'series', genre: 'Crime' },
       { label: 'Películas Cristianas', type: 'movie', custom: 'cristianas' },
       { label: 'Novelas (Brasileras y Mexicanas)', type: 'series', custom: 'novelas' },
       { label: 'Películas Retro (Clásicos)', type: 'movie', custom: 'retro' },
       { label: 'Series Retro (Clásicos)', type: 'series', custom: 'retro' },
       { label: 'Anime', type: 'series', custom: 'anime' },
       { label: 'Acción', type: 'movie', genre: 'Action' },
-      { label: 'Policiales y Crimen', type: 'movie', genre: 'Crime' },
+      { label: 'Películas Policiales y Crimen', type: 'movie', genre: 'Crime' },
       { label: 'Terror', type: 'movie', genre: 'Horror' },
       { label: 'Bélicas', type: 'movie', genre: 'War' },
       { label: 'Drama', type: 'movie', genre: 'Drama' },
       { label: 'Ciencia Ficción', type: 'movie', genre: 'Sci-Fi' },
       { label: 'Comedia', type: 'movie', genre: 'Comedy' },
     ];
+
+    let searchTimer = null;
+    document.getElementById('tv-search-input').addEventListener('input', (e) => {
+      const q = e.target.value.trim();
+      clearTimeout(searchTimer);
+      const oldRow = document.getElementById('search-results-row');
+      if (!q) {
+        if (oldRow) oldRow.remove();
+        return;
+      }
+      searchTimer = setTimeout(async () => {
+        const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+        const data = await res.json();
+        const items = data.items || [];
+        const existing = document.getElementById('search-results-row');
+        if (existing) existing.remove();
+
+        const wrap = document.getElementById('categories-wrap');
+        const row = document.createElement('section');
+        row.className = 'category-row';
+        row.id = 'search-results-row';
+        row.innerHTML = `<h2><span class="category-title-left">Resultados para "${q}" (${items.length})</span></h2><div class="carousel"></div>`;
+        const carousel = row.querySelector('.carousel');
+        if (items.length === 0) {
+          carousel.innerHTML = '<p style="color:var(--muted);">No se encontraron títulos con ese nombre.</p>';
+        } else {
+          items.forEach((item) => carousel.appendChild(createCard(item)));
+        }
+        wrap.prepend(row);
+      }, 400);
+    });
 
     async function fetchCategory(cat, skip = 0) {
       const params = new URLSearchParams({ skip: String(skip), type: cat.type || 'movie' });
