@@ -153,6 +153,12 @@
       background: var(--accent);
       border-radius: 2px;
     }
+    .row-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
     .btn-more {
       background: rgba(255,255,255,0.1);
       color: #e2e8f0;
@@ -163,15 +169,50 @@
       font-weight: 600;
       cursor: pointer;
     }
-    .btn-more:hover { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .btn-more:hover, .btn-more:focus { background: var(--accent); color: #fff; border-color: var(--accent); outline: none; }
+    .carousel-shell {
+      position: relative;
+    }
     .carousel {
       display: flex;
       gap: 18px;
       overflow-x: auto;
-      padding-bottom: 10px;
+      scroll-behavior: smooth;
+      padding: 6px 2px 12px;
       scrollbar-width: none;
     }
     .carousel::-webkit-scrollbar { display: none; }
+    .carousel.expanded {
+      flex-wrap: wrap;
+      overflow-x: visible;
+    }
+    .carousel-arrow {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-55%);
+      width: 44px;
+      height: 84px;
+      border-radius: 10px;
+      border: 1px solid rgba(255,255,255,0.18);
+      background: rgba(8,9,13,0.82);
+      color: #fff;
+      font-size: 28px;
+      line-height: 1;
+      cursor: pointer;
+      z-index: 5;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      backdrop-filter: blur(6px);
+    }
+    .carousel-arrow:hover, .carousel-arrow:focus {
+      background: var(--accent);
+      border-color: var(--accent);
+      outline: none;
+    }
+    .carousel-arrow.left { left: -14px; }
+    .carousel-arrow.right { right: -14px; }
+    .carousel-shell.is-expanded .carousel-arrow { display: none; }
     .card {
       flex: 0 0 185px;
       background: var(--surface);
@@ -181,10 +222,11 @@
       transition: transform 0.2s ease, box-shadow 0.2s ease;
       border: 1px solid rgba(255,255,255,0.06);
     }
-    .card:hover {
+    .card:hover, .card:focus {
       transform: scale(1.05);
-      box-shadow: 0 12px 28px rgba(0,0,0,0.65);
-      border-color: rgba(255,255,255,0.3);
+      box-shadow: 0 0 0 3px rgba(229,9,20,0.5), 0 12px 28px rgba(0,0,0,0.65);
+      border-color: var(--accent);
+      outline: none;
     }
     .card img {
       width: 100%;
@@ -757,11 +799,99 @@
           clickAtCursor();
         } else if (msg.type === 'SCROLL') {
           window.scrollBy({ top: msg.dy || 0, behavior: 'smooth' });
+        } else if (msg.type === 'SCROLL_X') {
+          const target = getTargetCarouselForRemote();
+          if (target) {
+            target.scrollBy({ left: msg.dx || 0, behavior: 'smooth' });
+            if ((msg.dx || 0) > 0 && target.scrollLeft + target.clientWidth >= target.scrollWidth - 400) {
+              target._onNearEnd?.();
+            }
+          }
         }
       };
 
       ws.onclose = () => setTimeout(connectWS, 2000);
     }
+
+    function getTargetCarouselForRemote() {
+      const hovered = cursorEl.classList.contains('active')
+        ? document.elementFromPoint(cursorX, cursorY)?.closest('.category-row')?.querySelector('.carousel')
+        : null;
+      if (hovered) return hovered;
+      const active = document.activeElement?.closest?.('.category-row')?.querySelector('.carousel');
+      if (active) return active;
+      let best = null;
+      let bestDist = Infinity;
+      const midY = window.innerHeight / 2;
+      document.querySelectorAll('.carousel').forEach((c) => {
+        const r = c.getBoundingClientRect();
+        if (r.height === 0) return;
+        const d = Math.abs(r.top + r.height / 2 - midY);
+        if (d < bestDist) { bestDist = d; best = c; }
+      });
+      return best;
+    }
+
+    document.addEventListener('keydown', (e) => {
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+      const isBack = e.key === 'Escape' || e.keyCode === 10009 || e.key === 'XF86Back';
+      if (overlay.classList.contains('active')) {
+        if (isBack) { e.preventDefault(); closePlayer(); }
+        else if (e.key === 'ArrowLeft') { e.preventDefault(); jumpVideo(-15); }
+        else if (e.key === 'ArrowRight') { e.preventDefault(); jumpVideo(15); }
+        else if (e.key === 'Enter' || e.key === ' ' || e.keyCode === 415 || e.keyCode === 10252) {
+          e.preventDefault();
+          if (video.paused) video.play(); else video.pause();
+          showPlayerControls();
+        }
+        return;
+      }
+
+      if (detailModal.classList.contains('active')) {
+        if (isBack) { e.preventDefault(); closeDetail(); }
+        return;
+      }
+
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        const currentCard = document.activeElement?.classList?.contains('card') ? document.activeElement : null;
+        const carousel = currentCard?.closest('.carousel') || getTargetCarouselForRemote();
+        if (!carousel) return;
+        const cards = [...carousel.querySelectorAll('.card')].filter((c) => c.style.display !== 'none');
+        if (!cards.length) return;
+        e.preventDefault();
+        const idx = currentCard ? cards.indexOf(currentCard) : -1;
+        const nextIdx = e.key === 'ArrowRight'
+          ? Math.min(cards.length - 1, idx + 1)
+          : Math.max(0, idx <= 0 ? 0 : idx - 1);
+        const nextCard = cards[nextIdx];
+        if (nextCard) {
+          nextCard.focus({ preventScroll: true });
+          nextCard.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+          if (e.key === 'ArrowRight' && nextIdx >= cards.length - 3) {
+            carousel._onNearEnd?.();
+          }
+        }
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        const rows = [...document.querySelectorAll('.category-row')];
+        if (!rows.length) return;
+        const curRow = document.activeElement?.closest?.('.category-row');
+        const idx = curRow ? rows.indexOf(curRow) : -1;
+        const targetIdx = e.key === 'ArrowDown'
+          ? Math.min(rows.length - 1, idx + 1)
+          : Math.max(0, idx <= 0 ? 0 : idx - 1);
+        const targetCard = [...rows[targetIdx].querySelectorAll('.card')].find((c) => c.style.display !== 'none');
+        if (targetCard) {
+          e.preventDefault();
+          targetCard.focus({ preventScroll: true });
+          targetCard.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'center' });
+        }
+      } else if (e.key === 'Enter' && document.activeElement?.classList?.contains('card')) {
+        e.preventDefault();
+        document.activeElement.click();
+      }
+    });
 
     // Watch progress persistence (Continuar viendo)
     let activePlayMeta = null;
@@ -1134,6 +1264,53 @@
       fetch('/api/stop-torrent', { method: 'POST' }).catch(() => {});
     }
 
+    function buildCategoryRow(label, onNearEnd = null, extraBtn = null) {
+      const row = document.createElement('section');
+      row.className = 'category-row';
+      row.innerHTML = `
+        <h2>
+          <span class="category-title-left">${label}</span>
+          <div class="row-actions">
+            <button class="btn-more btn-prev" title="Desplazar izquierda">◀</button>
+            <button class="btn-more btn-next" title="Desplazar derecha">▶</button>
+            <button class="btn-more btn-expand" title="Ver en cuadrícula">⊞ Ver todo</button>
+          </div>
+        </h2>
+        <div class="carousel-shell">
+          <button class="carousel-arrow left" aria-label="Anterior">‹</button>
+          <div class="carousel"></div>
+          <button class="carousel-arrow right" aria-label="Siguiente">›</button>
+        </div>
+      `;
+      const actions = row.querySelector('.row-actions');
+      if (extraBtn) actions.appendChild(extraBtn);
+
+      const shell = row.querySelector('.carousel-shell');
+      const carousel = row.querySelector('.carousel');
+      const btnExpand = row.querySelector('.btn-expand');
+      carousel._onNearEnd = onNearEnd;
+
+      const scrollRow = (dir) => {
+        const step = Math.max(540, Math.floor(carousel.clientWidth * 0.78));
+        carousel.scrollBy({ left: dir * step, behavior: 'smooth' });
+        if (dir > 0 && carousel.scrollLeft + carousel.clientWidth >= carousel.scrollWidth - 400) {
+          onNearEnd?.();
+        }
+      };
+
+      row.querySelector('.btn-prev').onclick = () => scrollRow(-1);
+      row.querySelector('.carousel-arrow.left').onclick = () => scrollRow(-1);
+      row.querySelector('.btn-next').onclick = () => scrollRow(1);
+      row.querySelector('.carousel-arrow.right').onclick = () => scrollRow(1);
+      btnExpand.onclick = () => {
+        const expanded = carousel.classList.toggle('expanded');
+        shell.classList.toggle('is-expanded', expanded);
+        btnExpand.textContent = expanded ? '↔ Carrusel' : '⊞ Ver todo';
+        if (expanded) onNearEnd?.();
+      };
+      return { row, carousel };
+    }
+
     function renderContinueWatching() {
       const existing = document.getElementById('continue-row');
       if (existing) existing.remove();
@@ -1141,11 +1318,8 @@
       if (!entries.length) return;
 
       const wrap = document.getElementById('categories-wrap');
-      const row = document.createElement('section');
-      row.className = 'category-row';
+      const { row, carousel } = buildCategoryRow('Continuar viendo');
       row.id = 'continue-row';
-      row.innerHTML = `<h2><span class="category-title-left">Continuar viendo</span></h2><div class="carousel"></div>`;
-      const carousel = row.querySelector('.carousel');
 
       entries.forEach((entry) => {
         const card = createCard(entry.item);
@@ -1218,6 +1392,7 @@
     function createCard(item) {
       const card = document.createElement('div');
       card.className = 'card';
+      card.tabIndex = 0;
       card.dataset.id = item.id;
 
       const img = document.createElement('img');
@@ -1279,11 +1454,8 @@
         if (existing) existing.remove();
 
         const wrap = document.getElementById('categories-wrap');
-        const row = document.createElement('section');
-        row.className = 'category-row';
+        const { row, carousel } = buildCategoryRow(`Resultados para "${q}" (${items.length})`);
         row.id = 'search-results-row';
-        row.innerHTML = `<h2><span class="category-title-left">Resultados para "${q}" (${items.length})</span></h2><div class="carousel"></div>`;
-        const carousel = row.querySelector('.carousel');
         if (items.length === 0) {
           carousel.innerHTML = '<p style="color:var(--muted);">No se encontraron títulos con ese nombre.</p>';
         } else {
@@ -1343,43 +1515,43 @@
           });
           if (!uniqueItems.length) return;
 
-          let currentSkip = cat.custom === 'retro' ? 100 : 100;
+          let currentSkip = 100;
           let isLoadingMore = false;
 
-          const row = document.createElement('section');
-          row.className = 'category-row';
-          row.innerHTML = `
-            <h2>
-              <span class="category-title-left">${cat.label}</span>
-              <button class="btn-more">+ Cargar más</button>
-            </h2>
-            <div class="carousel"></div>
-          `;
-          const carousel = row.querySelector('.carousel');
-          const btnMore = row.querySelector('.btn-more');
+          const btnMore = document.createElement('button');
+          btnMore.className = 'btn-more';
+          btnMore.textContent = '+ Cargar más';
 
+          const { row, carousel } = buildCategoryRow(cat.label, () => loadMore(false), btnMore);
           uniqueItems.forEach((item) => carousel.appendChild(createCard(item)));
 
-          async function loadMore() {
+          async function loadMore(advanceView = true) {
             if (isLoadingMore || currentSkip >= 400) return;
             isLoadingMore = true;
             btnMore.textContent = 'Cargando...';
+            const prevScrollWidth = carousel.scrollWidth;
             const more = await fetchCategory(cat, currentSkip);
             currentSkip += 100;
+            let added = 0;
             more.forEach((item) => {
               if (!globalSeen.has(item.id)) {
                 globalSeen.add(item.id);
                 carousel.appendChild(createCard(item));
+                added += 1;
               }
             });
+            applyUnavailableVisibility();
+            if (advanceView && added > 0 && !carousel.classList.contains('expanded')) {
+              carousel.scrollTo({ left: Math.max(0, prevScrollWidth - 180), behavior: 'smooth' });
+            }
             btnMore.textContent = more.length && currentSkip < 400 ? '+ Cargar más' : 'Fin de la lista';
             isLoadingMore = false;
           }
 
-          btnMore.onclick = loadMore;
+          btnMore.onclick = () => loadMore(true);
           carousel.addEventListener('scroll', () => {
             if (carousel.scrollLeft + carousel.clientWidth >= carousel.scrollWidth - 300) {
-              loadMore();
+              loadMore(false);
             }
           });
 

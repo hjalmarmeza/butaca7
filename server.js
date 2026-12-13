@@ -601,15 +601,15 @@ app.get('/api/catalog', async (req, res) => {
       items = [...curated, ...extraItems.filter((x) => !seen.has(x.id))];
     } else if (custom === 'anime') {
       const curated = skip === 0 ? await fetchCuratedMetas('series', CURATED_ANIME, 'Anime') : [];
-      const offsets = skip === 0 ? [0, 50] : [skip];
+      const offsets = [skip, skip + 50];
       const extraMetas = await fetchCinemetaPages('series', 'Animation', offsets);
       const extraItems = extraMetas.map((m) => mapCinemetaItem({ ...m, type: 'series' }, 'Anime'));
       await enrichWithSpanishTitles(extraItems);
       const seen = new Set(curated.map((x) => x.id));
       items = [...curated, ...extraItems.filter((x) => !seen.has(x.id))];
     } else {
-      // Pull 2 pages (100 titles!) immediately on initial load so every category is rich without waiting
-      const offsets = skip === 0 ? [0, 50] : [skip];
+      // Pull 2 pages (~100 titles) per batch on initial load and loadMore
+      const offsets = [skip, skip + 50];
       const metas = await fetchCinemetaPages(type, genre, offsets);
       items = metas.map((m) => mapCinemetaItem({ ...m, type }, genre || 'Tendencias'));
       await enrichWithSpanishTitles(items);
