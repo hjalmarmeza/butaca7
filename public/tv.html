@@ -452,9 +452,11 @@
       pointer-events: none;
       z-index: 9999;
       transform: translate(-50%, -50%);
-      display: none;
+      opacity: 0;
+      transition: opacity 0.25s ease;
     }
-    #virtual-cursor.active { display: block; }
+    #virtual-cursor.active { opacity: 1; }
+    .player-overlay.hide-cursor { cursor: none; }
   </style>
 </head>
 <body>
@@ -733,11 +735,14 @@
     function showPlayerControls() {
       playerHeader.classList.remove('hidden');
       seekbarEl.classList.remove('hidden');
+      overlay.classList.remove('hide-cursor');
       clearTimeout(hideControlsTimer);
       hideControlsTimer = setTimeout(() => {
         if (overlay.classList.contains('active')) {
           playerHeader.classList.add('hidden');
           seekbarEl.classList.add('hidden');
+          overlay.classList.add('hide-cursor');
+          cursorEl.classList.remove('active');
         }
       }, 2500);
     }
@@ -751,6 +756,15 @@
     let cursorX = window.innerWidth / 2;
     let cursorY = window.innerHeight / 2;
     let currentDetailItem = null;
+    let hideCursorTimer = null;
+
+    function scheduleHideCursor() {
+      clearTimeout(hideCursorTimer);
+      const delay = overlay.classList.contains('active') ? 2200 : 3500;
+      hideCursorTimer = setTimeout(() => {
+        cursorEl.classList.remove('active');
+      }, delay);
+    }
 
     function updateCursor(dx, dy) {
       cursorEl.classList.add('active');
@@ -758,12 +772,15 @@
       cursorY = Math.max(0, Math.min(window.innerHeight, cursorY + dy));
       cursorEl.style.left = cursorX + 'px';
       cursorEl.style.top = cursorY + 'px';
+      if (overlay.classList.contains('active')) showPlayerControls();
+      scheduleHideCursor();
     }
 
     function clickAtCursor() {
       cursorEl.classList.add('active');
       const el = document.elementFromPoint(cursorX, cursorY);
       if (el) el.click();
+      scheduleHideCursor();
     }
 
     let ws;
