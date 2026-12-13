@@ -1,11 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="http://butaca7.app/tv" version="1.0.0" viewmodes="maximized">
-  <tizen:application id="butaca7app0.Butaca7" package="butaca7app0" required_version="5.0"/>
-  <content src="index.html"/>
-  <feature name="http://tizen.org/feature/screen.size.all"/>
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="http://butaca7.app/Butaca7" version="1.0.0" viewmodes="maximized">
+  <tizen:application id="butaca7tv0.Butaca7" package="butaca7tv0" required_version="2.3"/>
+  <name>Butaca7</name>
   <icon src="icon.png"/>
-  <name>Butaca 7</name>
   <tizen:privilege name="http://tizen.org/privilege/internet"/>
-  <access origin="https://butaca7.onrender.com" subdomains="true"/>
-  <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="disable" encryption="disable" install-location="auto" hwkey-event="enable"/>
+  <tizen:privilege name="http://tizen.org/privilege/application.launch"/>
+  <content src="index.html"/>
+  <feature name="http://tizen.org/feature/screen.size.normal.1080.1920"/>
+  <tizen:metadata key="http://samsung.com/tv/metadata/prelaunch.support" value="true"/>
+  <tizen:metadata key="http://tizen.org/metadata/app_ui_type/base_screen_resolution" value="extensive"/>
+  <tizen:profile name="tv"/>
+  <access origin="*" subdomains="true"/>
+  <tizen:setting background-support="disable" context-menu="enable" encryption="disable" hwkey-event="enable" install-location="auto" screen-orientation="landscape"/>
 </widget>
