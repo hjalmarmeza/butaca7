@@ -420,7 +420,9 @@ async function resolveStreamsForId(type, id, fastMode = false) {
       const seeds = parseSeeds(desc);
       const isCached = Boolean(s.url && /⚡|comet/i.test(`${s.name || ''} ${s.behaviorHints?.bingeGroup || ''}`));
       const label = `${(s.name || 'Stream').replace(/\n+/g, ' ')} • ${(filename || desc).slice(0, 65)}`;
-      const isSpanish = /latino|español|spanish|castellano|🇪🇸|🇲🇽|dual|\bspa\b|\blat\b/i.test(`${s.name || ''} ${desc} ${filename}`);
+      const cleanedAudioText = `${s.name || ''} ${desc} ${filename}`
+        .replace(/\b(vose|subtitulad[oa]s?|subt[ií]tulos?|subs?)\s*[:.\-]?\s*(esp|spa|espa[ñn]ol|spanish|lat|latino)?/gi, ' ');
+      const isSpanish = /\b(lat|spa|esp)\b|latino|español|spanish|castellano|🇪🇸|🇲🇽|🇦🇷|🇨🇴/i.test(cleanedAudioText);
 
       if (s.url) {
         streamDirectUrlMap.set(infoHash, { url: s.url, filename: filename || 'video.mkv' });
@@ -660,18 +662,22 @@ function parseSeeds(text) {
 
 function scoreStream(s, isCached = false) {
   const text = `${s.name || ''} ${s.description || ''} ${s.title || ''} ${s.behaviorHints?.filename || ''}`.toLowerCase();
+  const cleaned = text.replace(/\b(vose|subtitulad[oa]s?|subt[ií]tulos?|subs?)\s*[:.\-]?\s*(esp|spa|espa[ñn]ol|spanish|lat|latino)?/gi, ' ');
   const seeds = parseSeeds(text);
   if (seeds === 0 && !isCached) return -1000;
 
-  const isLat = /latino|🇲🇽|\blat\b/.test(text);
-  const isSpa = /castellano|español|spanish|🇪🇸|\bspa\b/.test(text);
+  const isLat = /latino|latinoam|🇲🇽|🇦🇷|🇨🇴|\blat\b/.test(cleaned);
+  const isSpa = /castellano|español|spanish|🇪🇸|\besp\b|\bspa\b/.test(cleaned);
   const hasSpanish = isLat || isSpa;
+  const hasOtherLang = /english|\beng\b|🇬🇧|🇺🇸|russian|\brus\b|🇷🇺|ukrainian|\bukr\b|🇺🇦|\bmulti\b|\bdual\b/.test(cleaned);
+  const isPureSpanish = hasSpanish && !hasOtherLang;
 
   let score = hasSpanish ? 600 : -400;
+  if (isPureSpanish) score += 200;
+  if (!hasSpanish && /russian|\brus\b|🇷🇺|ukrainian|\bukr\b|🇺🇦/.test(cleaned)) score -= 300;
   if (isCached) score += 150;
   if (isLat) score += 60;
   if (isSpa) score += 40;
-  if (/dual/.test(text)) score += 20;
   if (/fullbluray|fulluhd|bdremux|2160p|4k|uhd/.test(text)) score -= 240;
   if (/x265|hevc/.test(text)) score -= 60;
   if (/\.mp4|\.m4v|\.webm/.test(text)) score += 80;
@@ -878,20 +884,20 @@ async function resolveViaTorBox(infoHash) {
 }
 
 function probeMediaInfo(inputSource) {
-  if (!FFPROBE_BIN) return Promise.resolve({ spaIndex: null, duration: 0 });
+  if (!FFPROBE_BIN) return Promise.resolve({ spaIndex: null, duration: 0, audioTracks: [] });
   return new Promise((resolve) => {
     const isUrl = typeof inputSource === 'string';
     const args = isUrl
-      ? ['-v', 'quiet', '-print_format', 'json', '-show_format', '-show_streams', inputSource]
-      : ['-v', 'quiet', '-print_format', 'json', '-show_format', '-show_streams', '-'];
+      ? ['-v', 'quiet', '-analyzeduration', '4000000', '-probesize', '4000000', '-print_format', 'json', '-show_format', '-show_streams', inputSource]
+      : ['-v', 'quiet', '-analyzeduration', '4000000', '-probesize', '4000000', '-print_format', 'json', '-show_format', '-show_streams', '-'];
     const fp = spawn(FFPROBE_BIN, args, { stdio: [isUrl ? 'ignore' : 'pipe', 'pipe', 'ignore'] });
     let probeStream = null;
     let out = '';
     const timer = setTimeout(() => {
       if (probeStream) try { probeStream.destroy(); } catch {}
       try { fp.kill('SIGKILL'); } catch {}
-      resolve({ spaIndex: null, duration: 0 });
-    }, 5000);
+      resolve({ spaIndex: null, duration: 0, audioTracks: [] });
+    }, 9000);
 
     fp.stdout.on('data', (c) => { out += c.toString(); });
     fp.on('close', () => {
@@ -901,28 +907,42 @@ function probeMediaInfo(inputSource) {
         const parsed = JSON.parse(out);
         const duration = Math.floor(parseFloat(parsed.format?.duration || '0') || 0);
         const audioStreams = (parsed.streams || []).filter((s) => s.codec_type === 'audio');
-        const spa = audioStreams.find((s) => {
-          const lang = (s.tags?.language || '').toLowerCase();
-          const title = (s.tags?.title || '').toLowerCase();
-          return /^(spa|es|esp|lat)/.test(lang) || /espa|spanish|castellano|latino|spa/.test(title);
+        const audioTracks = audioStreams.map((s, pos) => {
+          const lang = (s.tags?.language || '').toLowerCase().trim();
+          const title = (s.tags?.title || '').trim();
+          const isSpaTag = /^(spa|es|esp|lat)/.test(lang) || /espa|spanish|castellano|latino|\bspa\b|\blat\b/i.test(title);
+          const isCommentary = /commentary|comentario|audiodesc|description|\bdes\b|\bad\b/i.test(title);
+          const ch = s.channels ? `${s.channels}ch` : '';
+          const parts = [`Pista ${pos + 1}`];
+          if (lang) parts.push(lang.toUpperCase());
+          if (title) parts.push(title.slice(0, 26));
+          else if (ch) parts.push(ch);
+          return {
+            index: s.index,
+            lang,
+            title,
+            isSpanish: isSpaTag && !isCommentary,
+            label: parts.join(' • '),
+          };
         });
+        const spa = audioTracks.find((t) => t.isSpanish)
+          || audioTracks.find((t) => /^(spa|es|esp|lat)/.test(t.lang) || /espa|spanish|castellano|latino/i.test(t.title));
         if (spa) {
-          console.log(`[Butaca 7] Selected Spanish audio stream index #${spa.index} (${spa.tags?.language || ''} ${spa.tags?.title || ''})`);
-          return resolve({ spaIndex: spa.index, duration });
+          console.log(`[Butaca 7] Selected Spanish audio stream index #${spa.index} (${spa.label})`);
         }
-        return resolve({ spaIndex: null, duration });
+        return resolve({ spaIndex: spa ? spa.index : null, duration, audioTracks });
       } catch {}
-      resolve({ spaIndex: null, duration: 0 });
+      resolve({ spaIndex: null, duration: 0, audioTracks: [] });
     });
-    fp.on('error', () => { clearTimeout(timer); resolve({ spaIndex: null, duration: 0 }); });
+    fp.on('error', () => { clearTimeout(timer); resolve({ spaIndex: null, duration: 0, audioTracks: [] }); });
     if (!isUrl) {
-      probeStream = inputSource.createReadStream({ start: 0, end: Math.min(inputSource.length - 1, 1500000) });
+      probeStream = inputSource.createReadStream({ start: 0, end: Math.min(inputSource.length - 1, 2000000) });
       probeStream.pipe(fp.stdin);
     }
   });
 }
 
-async function startHlsFromInput(inputSource, filename, seekSec = 0) {
+async function startHlsFromInput(inputSource, filename, seekSec = 0, explicitAudioIdx = null, preProbed = null) {
   if (activeFileStream) {
     try { activeFileStream.destroy(); } catch {}
     activeFileStream = null;
@@ -934,14 +954,19 @@ async function startHlsFromInput(inputSource, filename, seekSec = 0) {
   fs.rmSync(HLS_DIR, { recursive: true, force: true });
   fs.mkdirSync(HLS_DIR, { recursive: true });
 
-  const { spaIndex: spanishAudioIdx, duration } = await probeMediaInfo(inputSource);
+  const { spaIndex, duration, audioTracks } = preProbed || await probeMediaInfo(inputSource);
+  const validExplicit = explicitAudioIdx !== null && Number.isInteger(explicitAudioIdx)
+    && (!audioTracks.length || audioTracks.some((t) => t.index === explicitAudioIdx));
+  const chosenAudioIdx = validExplicit ? explicitAudioIdx : spaIndex;
+  const selectedAudioIdx = chosenAudioIdx !== null ? chosenAudioIdx : (audioTracks[0]?.index ?? null);
+
   const playlistPath = path.join(HLS_DIR, 'playlist.m3u8');
   const isUrl = typeof inputSource === 'string';
   const needsH264 = /x265|hevc|2160|4k|\.avi$/i.test(filename);
-  console.log(`[Butaca 7] Streaming "${filename}" (${needsH264 ? 'H264 transcode' : 'H264 copy'})${seekSec > 0 ? ` from ${seekSec}s` : ''}`);
+  console.log(`[Butaca 7] Streaming "${filename}" (${needsH264 ? 'H264 transcode' : 'H264 copy'})${chosenAudioIdx !== null ? ` audio=#${chosenAudioIdx}` : ''}${seekSec > 0 ? ` from ${seekSec}s` : ''}`);
 
-  const mapArgs = spanishAudioIdx !== null
-    ? ['-map', '0:v:0', '-map', `0:${spanishAudioIdx}`]
+  const mapArgs = chosenAudioIdx !== null
+    ? ['-map', '0:v:0', '-map', `0:${chosenAudioIdx}`]
     : ['-map', '0:v:0', '-map', '0:a:0?'];
 
   const videoArgs = needsH264
@@ -987,13 +1012,45 @@ async function startHlsFromInput(inputSource, filename, seekSec = 0) {
     }, 300);
   });
 
-  return { url: `/api/hls/playlist.m3u8?v=${Date.now()}`, duration, seekOffset: seekSec };
+  return {
+    url: `/api/hls/playlist.m3u8?v=${Date.now()}`,
+    duration,
+    seekOffset: seekSec,
+    audioTracks,
+    selectedAudioIdx,
+  };
+}
+
+async function prepareHttpStreamResponse(res, mediaUrl, filename, seekSec, reqAudioIdx) {
+  const ext = path.extname(filename).toLowerCase();
+  const isNativeMp4 = ext === '.mp4' || ext === '.m4v' || ext === '.webm';
+  if (!FFMPEG_BIN) {
+    return res.json({ mode: 'direct', url: mediaUrl, audioTracks: [], selectedAudioIdx: null });
+  }
+  if (isNativeMp4 && reqAudioIdx === null) {
+    const probed = await probeMediaInfo(mediaUrl);
+    const firstAudioIdx = probed.audioTracks[0]?.index ?? null;
+    if (probed.audioTracks.length <= 1 || probed.spaIndex === null || probed.spaIndex === firstAudioIdx) {
+      return res.json({
+        mode: 'direct',
+        url: mediaUrl,
+        duration: probed.duration,
+        audioTracks: probed.audioTracks,
+        selectedAudioIdx: firstAudioIdx,
+      });
+    }
+    const hlsInfo = await startHlsFromInput(mediaUrl, filename, seekSec, probed.spaIndex, probed);
+    return res.json({ mode: 'hls', ...hlsInfo });
+  }
+  const hlsInfo = await startHlsFromInput(mediaUrl, filename, seekSec, reqAudioIdx);
+  return res.json({ mode: 'hls', ...hlsInfo });
 }
 
 app.get('/api/prepare-stream/:infoHash', async (req, res) => {
   const { infoHash } = req.params;
   const reqIdx = req.query.fileIdx !== undefined && req.query.fileIdx !== '' ? Number(req.query.fileIdx) : null;
   const seekSec = req.query.seek ? Math.max(0, Math.floor(Number(req.query.seek))) : 0;
+  const reqAudioIdx = req.query.audioIdx !== undefined && req.query.audioIdx !== '' ? Number(req.query.audioIdx) : null;
 
   try {
     // 0. If Comet provided a direct TorBox/RD playback URL, follow its 302 redirect straight to CDN
@@ -1002,13 +1059,7 @@ app.get('/api/prepare-stream/:infoHash', async (req, res) => {
       try {
         const headRes = await fetch(directEntry.url, { method: 'HEAD', redirect: 'manual' });
         const cdnUrl = headRes.headers.get('location') || directEntry.url;
-        const ext = path.extname(directEntry.filename).toLowerCase();
-        const isNativeMp4 = ext === '.mp4' || ext === '.m4v' || ext === '.webm';
-        if (isNativeMp4 || !FFMPEG_BIN) {
-          return res.json({ mode: 'direct', url: cdnUrl });
-        }
-        const hlsInfo = await startHlsFromInput(cdnUrl, directEntry.filename, seekSec);
-        return res.json({ mode: 'hls', ...hlsInfo });
+        return await prepareHttpStreamResponse(res, cdnUrl, directEntry.filename, seekSec, reqAudioIdx);
       } catch (e) {
         console.error('Comet playback redirect failed, falling back:', e.message);
       }
@@ -1020,13 +1071,7 @@ app.get('/api/prepare-stream/:infoHash', async (req, res) => {
         ? await resolveViaRealDebrid(infoHash)
         : await resolveViaTorBox(infoHash);
       if (debridResult && debridResult.downloadUrl) {
-        const ext = path.extname(debridResult.filename).toLowerCase();
-        const isNativeMp4 = ext === '.mp4' || ext === '.m4v' || ext === '.webm';
-        if (isNativeMp4 || !FFMPEG_BIN) {
-          return res.json({ mode: 'direct', url: debridResult.downloadUrl });
-        }
-        const hlsInfo = await startHlsFromInput(debridResult.downloadUrl, debridResult.filename, seekSec);
-        return res.json({ mode: 'hls', ...hlsInfo });
+        return await prepareHttpStreamResponse(res, debridResult.downloadUrl, debridResult.filename, seekSec, reqAudioIdx);
       }
     }
 
@@ -1044,12 +1089,12 @@ app.get('/api/prepare-stream/:infoHash', async (req, res) => {
 
     const ext = path.extname(file.name).toLowerCase();
     const isNativeMp4 = ext === '.mp4' || ext === '.m4v' || ext === '.webm';
-    if (isNativeMp4 || !FFMPEG_BIN) {
+    if ((isNativeMp4 && reqAudioIdx === null) || !FFMPEG_BIN) {
       const qs = reqIdx !== null ? `?fileIdx=${reqIdx}` : '';
-      return res.json({ mode: 'direct', url: `/api/play-torrent/${encodeURIComponent(infoHash)}${qs}` });
+      return res.json({ mode: 'direct', url: `/api/play-torrent/${encodeURIComponent(infoHash)}${qs}`, audioTracks: [], selectedAudioIdx: null });
     }
 
-    const hlsInfo = await startHlsFromInput(file, file.name, 0);
+    const hlsInfo = await startHlsFromInput(file, file.name, 0, reqAudioIdx);
     return res.json({ mode: 'hls', ...hlsInfo });
   } catch (err) {
     console.error('Prepare stream error:', err.message);

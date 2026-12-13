@@ -1,0 +1,25 @@
+{
+  "name": "Butaca 7",
+  "short_name": "Butaca 7",
+  "description": "Cine y series sin anuncios con mando QR desde tu celular",
+  "start_url": "/tv",
+  "scope": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#08090d",
+  "theme_color": "#08090d",
+  "icons": [
+    {
+      "src": "/icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

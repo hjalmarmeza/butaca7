@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="http://butaca7.app/tv" version="1.0.0" viewmodes="maximized">
+  <tizen:application id="butaca7app0.Butaca7" package="butaca7app0" required_version="5.0"/>
+  <content src="index.html"/>
+  <feature name="http://tizen.org/feature/screen.size.all"/>
+  <icon src="icon.png"/>
+  <name>Butaca 7</name>
+  <tizen:privilege name="http://tizen.org/privilege/internet"/>
+  <access origin="https://butaca7.onrender.com" subdomains="true"/>
+  <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="disable" encryption="disable" install-location="auto" hwkey-event="enable"/>
+</widget>

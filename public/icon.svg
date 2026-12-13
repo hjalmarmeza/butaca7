@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="bgGrad" cx="50%" cy="35%" r="75%">
+      <stop offset="0%" stop-color="#1a1f2e"/>
+      <stop offset="100%" stop-color="#08090d"/>
+    </radialGradient>
+    <linearGradient id="redGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ff1e2d"/>
+      <stop offset="100%" stop-color="#b80610"/>
+    </linearGradient>
+    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="100%" stop-color="#cbd5e1"/>
+    </linearGradient>
+  </defs>
+
+  <!-- App Background -->
+  <rect width="512" height="512" rx="112" fill="url(#bgGrad)"/>
+  <rect x="14" y="14" width="484" height="484" rx="100" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="4"/>
+
+  <!-- Cinema Seat Backrest Emblem -->
+  <path d="M126 150 C126 118 152 96 184 96 L328 96 C360 96 386 118 386 150 L386 304 C386 322 372 336 354 336 L158 336 C140 336 126 322 126 304 Z" fill="url(#redGrad)"/>
+
+  <!-- Cinema Seat Armrests & Cushion -->
+  <rect x="92" y="256" width="44" height="118" rx="22" fill="#99050d"/>
+  <rect x="376" y="256" width="44" height="118" rx="22" fill="#99050d"/>
+  <rect x="132" y="344" width="248" height="48" rx="20" fill="#7f040b"/>
+  <rect x="148" y="392" width="216" height="16" rx="8" fill="rgba(255,255,255,0.14)"/>
+
+  <!-- Bold "7" Number -->
+  <path d="M196 148 L320 148 L320 180 L254 294 L210 294 L274 184 L196 184 Z" fill="url(#goldGrad)"/>
+
+  <!-- Small Cinema Play Dot Accent -->
+  <circle cx="326" cy="276" r="14" fill="#ffffff" opacity="0.9"/>
+</svg>

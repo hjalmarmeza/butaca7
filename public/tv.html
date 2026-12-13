@@ -4,6 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Butaca 7</title>
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="icon" type="image/png" sizes="512x512" href="/icon.png" />
+  <link rel="apple-touch-icon" href="/icon.png" />
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="theme-color" content="#08090d" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Butaca 7" />
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
   <style>
     :root {
@@ -494,6 +501,7 @@
       <h3 id="player-title">Reproduciendo</h3>
       <div class="player-controls">
         <div id="source-buttons" style="display:flex;gap:8px;flex-wrap:wrap;"></div>
+        <select id="audio-track-select" class="season-select" style="display:none;margin-bottom:0;max-width:220px;" title="Cambiar pista de audio"></select>
         <button class="btn-close" id="btn-close">✕ Cerrar</button>
       </div>
     </div>
@@ -565,11 +573,25 @@
     const overlay = document.getElementById('player-overlay');
     const playerHeader = overlay.querySelector('.player-header');
     const playerTitle = document.getElementById('player-title');
+    const audioSelect = document.getElementById('audio-track-select');
     let hideControlsTimer = null;
 
     let currentStreams = [];
     let currentStreamIdx = 0;
+    let selectedAudioIdx = null;
+    let isDirectMp4Playback = false;
     let hlsInstance = null;
+
+    audioSelect.onchange = () => {
+      const val = Number(audioSelect.value);
+      if (Number.isNaN(val)) return;
+      selectedAudioIdx = val;
+      const activeStream = currentStreams[currentStreamIdx];
+      if (activeStream) {
+        selectTorrentStream(activeStream, Math.floor(getAbsoluteTime()), selectedAudioIdx);
+      }
+      showPlayerControls();
+    };
 
     function destroyHls() {
       if (hlsInstance) {
@@ -581,7 +603,8 @@
     function tryNextSource() {
       if (currentStreamIdx + 1 < currentStreams.length) {
         currentStreamIdx += 1;
-        const buttons = document.querySelectorAll('.btn-source');
+        selectedAudioIdx = null;
+        const buttons = document.querySelectorAll('#source-buttons .btn-source');
         buttons.forEach((b, idx) => b.classList.toggle('active', idx === currentStreamIdx));
         playerStatus.textContent = `Fuente anterior sin respuesta. Probando Fuente ${currentStreamIdx + 1}...`;
         playerStatus.classList.add('visible');
@@ -638,7 +661,7 @@
       if (!activeStream) return;
 
       // If direct MP4 or already inside current HLS buffered window, seek natively
-      if (hlsSeekOffset === 0 && isFinite(video.duration) && target < video.duration - 2 && !hlsTotalDuration) {
+      if (isDirectMp4Playback && isFinite(video.duration) && target < video.duration - 2) {
         video.currentTime = target;
         return;
       }
@@ -648,7 +671,7 @@
         return;
       }
       // Otherwise jump ffmpeg directly to target second via ?seek=
-      selectTorrentStream(activeStream, target);
+      selectTorrentStream(activeStream, target, selectedAudioIdx);
     }
 
     function jumpVideo(deltaSec) {
@@ -953,12 +976,17 @@
       detailModal.classList.remove('active');
     }
 
-    async function selectTorrentStream(stream, seekSec = 0) {
+    async function selectTorrentStream(stream, seekSec = 0, audioIdx = null) {
       destroyHls();
       video.pause();
       video.removeAttribute('src');
       video.load();
       hlsSeekOffset = seekSec || 0;
+      if (audioIdx === null) {
+        selectedAudioIdx = null;
+        audioSelect.style.display = 'none';
+        audioSelect.innerHTML = '';
+      }
       playerStatus.textContent = seekSec > 0
         ? `Saltando a ${formatTime(seekSec)}...`
         : 'Preparando video en alta velocidad...';
@@ -967,6 +995,7 @@
       const params = new URLSearchParams();
       if (stream.fileIdx !== null && stream.fileIdx !== undefined) params.set('fileIdx', stream.fileIdx);
       if (seekSec > 0) params.set('seek', String(seekSec));
+      if (audioIdx !== null) params.set('audioIdx', String(audioIdx));
       const qs = params.toString() ? `?${params.toString()}` : '';
 
       try {
@@ -976,9 +1005,28 @@
           return;
         }
         const data = await res.json();
+        const tracks = Array.isArray(data.audioTracks) ? data.audioTracks : [];
+        if (tracks.length > 1) {
+          audioSelect.innerHTML = '';
+          tracks.forEach((t) => {
+            const opt = document.createElement('option');
+            opt.value = t.index;
+            opt.textContent = `🔊 ${t.label}`;
+            audioSelect.appendChild(opt);
+          });
+          if (data.selectedAudioIdx !== null && data.selectedAudioIdx !== undefined) {
+            audioSelect.value = String(data.selectedAudioIdx);
+            selectedAudioIdx = Number(data.selectedAudioIdx);
+          }
+          audioSelect.style.display = 'inline-block';
+        } else {
+          audioSelect.style.display = 'none';
+        }
+
         hlsTotalDuration = data.duration || 0;
         hlsSeekOffset = data.seekOffset || 0;
         if (data.mode === 'hls') {
+          isDirectMp4Playback = false;
           if (video.canPlayType('application/vnd.apple.mpegurl')) {
             video.src = data.url;
             video.play().catch(() => {});
@@ -991,8 +1039,9 @@
             tryNextSource();
           }
         } else if (data.url) {
-          hlsTotalDuration = 0;
+          isDirectMp4Playback = true;
           hlsSeekOffset = 0;
+          if (seekSec > 0) pendingSeekTime = seekSec;
           video.src = data.url;
           video.play().catch(() => {});
         } else {
@@ -1007,6 +1056,9 @@
       const epSuffix = season && episode ? ` • T${season} Cap.${episode}` : '';
       playerTitle.textContent = `${item.titleEs || item.title}${epSuffix}`;
       sourceButtons.innerHTML = '';
+      selectedAudioIdx = null;
+      audioSelect.style.display = 'none';
+      audioSelect.innerHTML = '';
       activePlayMeta = { id: item.id, item, season, episode, episodeTitle };
       pendingSeekTime = resumeAt || 0;
 
@@ -1054,7 +1106,7 @@
           btn.title = s.label;
           btn.onclick = () => {
             currentStreamIdx = index;
-            document.querySelectorAll('.btn-source').forEach((b) => b.classList.remove('active'));
+            document.querySelectorAll('#source-buttons .btn-source').forEach((b) => b.classList.remove('active'));
             btn.classList.add('active');
             selectTorrentStream(s);
           };
