@@ -736,6 +736,8 @@
     let currentStreamIdx = 0;
     let selectedAudioIdx = null;
     let isDirectMp4Playback = false;
+    let hasPlaybackStarted = false;
+    let midPlayRetryCount = 0;
     let hlsInstance = null;
 
     audioSelect.onchange = () => {
@@ -772,6 +774,8 @@
     }
 
     video.addEventListener('playing', () => {
+      hasPlaybackStarted = true;
+      midPlayRetryCount = 0;
       playerStatus.classList.remove('visible');
     });
     video.addEventListener('waiting', () => {
@@ -782,6 +786,19 @@
     });
     video.addEventListener('error', () => {
       if (!video.src) return;
+      if (hasPlaybackStarted) {
+        const activeStream = currentStreams[currentStreamIdx];
+        if (activeStream && midPlayRetryCount < 1) {
+          midPlayRetryCount += 1;
+          playerStatus.textContent = 'Reconectando la misma película...';
+          playerStatus.classList.add('visible');
+          selectTorrentStream(activeStream, Math.floor(getAbsoluteTime()), selectedAudioIdx, true);
+          return;
+        }
+        playerStatus.textContent = 'Se cortó la conexión del video. Elige otra Fuente arriba o pulsa Cerrar.';
+        playerStatus.classList.add('visible');
+        return;
+      }
       tryNextSource();
     });
 
@@ -1262,11 +1279,15 @@
       detailModal.classList.remove('active');
     }
 
-    async function selectTorrentStream(stream, seekSec = 0, audioIdx = null) {
+    async function selectTorrentStream(stream, seekSec = 0, audioIdx = null, preservePlaybackFlag = false) {
       destroyHls();
       video.pause();
       video.removeAttribute('src');
       video.load();
+      if (!preservePlaybackFlag && seekSec === 0 && audioIdx === null) {
+        hasPlaybackStarted = false;
+        midPlayRetryCount = 0;
+      }
       hlsSeekOffset = seekSec || 0;
       if (audioIdx === null) {
         selectedAudioIdx = null;

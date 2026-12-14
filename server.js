@@ -408,6 +408,8 @@ async function resolveStreamsForId(type, id, fastMode = false) {
     })(),
   ]);
 
+  const ADULT_SPAM_RE = /\b(xxx|porn\w*|brazzers|bangbros|naughtyamerica|realitykings|evilangel|blacked|tushy|vixen|deeper|hentai|onlyfans|milf|fuck\w*|pussy|cock|dick|blowjob|cumshot|threesome|orgy|gangbang|xvideos|pornhub|xnxx|redtube|nsfw|lolita|shemale|sexmex|legalporno)\b|private\s*-\s*/i;
+
   const seen = new Set();
   const torrentStreams = collected
     .map((s) => {
@@ -416,6 +418,12 @@ async function resolveStreamsForId(type, id, fastMode = false) {
       return { s, infoHash };
     })
     .filter(({ infoHash }) => infoHash && !seen.has(infoHash) && seen.add(infoHash))
+    .filter(({ s }) => {
+      const raw = `${s.name || ''} ${s.description || ''} ${s.title || ''} ${s.behaviorHints?.filename || ''}`;
+      if (ADULT_SPAM_RE.test(raw)) return false;
+      if (mediaType === 'movie' && Number.isInteger(s.fileIdx) && s.fileIdx > 25) return false;
+      return true;
+    })
     .map(({ s, infoHash }) => {
       const desc = (s.description || s.title || '').replace(/\n+/g, ' ').trim();
       const filename = s.behaviorHints?.filename || '';
@@ -677,7 +685,7 @@ function scoreStream(s, isCached = false) {
   let score = hasSpanish ? 600 : -400;
   if (isPureSpanish) score += 200;
   if (!hasSpanish && /russian|\brus\b|🇷🇺|ukrainian|\bukr\b|🇺🇦/.test(cleaned)) score -= 300;
-  if (isCached) score += 150;
+  if (isCached) score += hasDebrid() ? 450 : 150;
   if (isLat) score += 60;
   if (isSpa) score += 40;
   if (/fullbluray|fulluhd|bdremux|2160p|4k|uhd/.test(text)) score -= 240;
