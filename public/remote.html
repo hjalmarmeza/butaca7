@@ -162,6 +162,7 @@
     <div class="brand">BUTACA<span>7</span></div>
     <div class="status" id="status">Conectando...</div>
   </div>
+  <div id="remote-cert-alert" style="display:none;background:#7c2d12;color:#ffedd5;border:1px solid #fb923c;border-radius:12px;padding:10px 12px;font-size:12px;margin-bottom:12px;line-height:1.4;"></div>
 
   <!-- Room / Quick Reconnect -->
   <div class="controls-card" style="display:flex;gap:8px;align-items:center;padding:10px 12px;width:100%;">
@@ -359,6 +360,15 @@
 
     connectWS();
     loadMovies();
+    fetch('/api/server-info').then((r) => r.json()).then((info) => {
+      if (typeof info.certDaysLeft === 'number' && info.certDaysLeft <= 30) {
+        const el = document.getElementById('remote-cert-alert');
+        el.textContent = info.certDaysLeft > 0
+          ? `⚠ Certificado Samsung TV caduca en ${info.certDaysLeft} días. Ejecuta ./tizen-app/reinstall-tv.sh en tu Mac.`
+          : '⚠ Certificado Samsung TV caducado. Renueva en tu Mac con ./tizen-app/reinstall-tv.sh.';
+        el.style.display = 'block';
+      }
+    }).catch(() => {});
   </script>
 </body>
 </html>

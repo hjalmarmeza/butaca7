@@ -291,12 +291,18 @@ function getLocalIp() {
   return 'localhost';
 }
 
+const TIZEN_CERT_EXPIRES = process.env.TIZEN_CERT_EXPIRES || '2027-12-13T20:27:38Z';
+
 app.get('/api/server-info', (_req, res) => {
+  const certMs = Date.parse(TIZEN_CERT_EXPIRES);
+  const certDaysLeft = Number.isFinite(certMs) ? Math.ceil((certMs - Date.now()) / 86400000) : null;
   res.json({
     bootId: SERVER_BOOT_ID,
     localUrl: `http://${getLocalIp()}:${PORT}`,
     hasRealDebrid: Boolean(debridConfig.realDebridToken),
     hasTorbox: Boolean(debridConfig.torboxKey),
+    certExpiresAt: TIZEN_CERT_EXPIRES,
+    certDaysLeft,
   });
 });
 

@@ -1,0 +1,30 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Butaca 7//Samsung TV Certificate Reminder//ES
+BEGIN:VEVENT
+UID:butaca7-cert-renew-30d@butaca7.app
+DTSTAMP:20261214T110000Z
+DTSTART:20271115T100000
+DTEND:20271115T103000
+SUMMARY:Renovar certificado Samsung TV de Butaca 7 (caduca 13/12/2027)
+DESCRIPTION:Tu certificado de desarrollador Butaca7TV caduca el 13/12/2027. En tu Mac: abre Certificate Manager (~/tizen-studio/tools/certificate-manager/certificate-manager.app), renueva Butaca7TV y ejecuta ./tizen-app/reinstall-tv.sh en ~/Antigravity/butaca7.
+BEGIN:VALARM
+TRIGGER:-PT10M
+ACTION:DISPLAY
+DESCRIPTION:Renovar certificado Samsung TV de Butaca 7
+END:VALARM
+END:VEVENT
+BEGIN:VEVENT
+UID:butaca7-cert-renew-7d@butaca7.app
+DTSTAMP:20261214T110000Z
+DTSTART:20271206T100000
+DTEND:20271206T103000
+SUMMARY:URGENTE: Certificado Butaca 7 TV caduca en 7 días (13/12/2027)
+DESCRIPTION:Quedan 7 días antes de que caduque Butaca7TV en tu TV Samsung. Abre Certificate Manager en tu Mac y ejecuta ./tizen-app/reinstall-tv.sh.
+BEGIN:VALARM
+TRIGGER:-PT10M
+ACTION:DISPLAY
+DESCRIPTION:URGENTE: Certificado Butaca 7 TV caduca en 7 días
+END:VALARM
+END:VEVENT
+END:VCALENDAR

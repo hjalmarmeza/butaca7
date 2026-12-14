@@ -517,6 +517,11 @@
     </div>
   </header>
 
+  <div id="cert-alert-banner" style="display:none;background:#7c2d12;color:#ffedd5;border-bottom:1px solid #fb923c;padding:12px 24px;text-align:center;font-size:14px;position:relative;z-index:25;padding-top:96px;">
+    <span id="cert-alert-text"></span>
+    <button onclick="this.parentElement.style.display='none';sessionStorage.setItem('butaca7_cert_dismissed','1');" style="margin-left:14px;background:rgba(0,0,0,0.35);color:#fff;border:1px solid rgba(255,255,255,0.25);padding:4px 10px;border-radius:6px;cursor:pointer;">Entendido</button>
+  </div>
+
   <section class="hero" id="hero">
     <div class="hero-content">
       <span class="hero-badge">Destacado</span>
@@ -663,6 +668,15 @@
           cfgBtn.style.color = '#4ade80';
           cfgBtn.style.borderColor = 'rgba(74,222,128,0.4)';
           localStorage.removeItem('butaca7_unavail');
+        }
+        if (typeof info.certDaysLeft === 'number' && info.certDaysLeft <= 30 && !sessionStorage.getItem('butaca7_cert_dismissed')) {
+          const banner = document.getElementById('cert-alert-banner');
+          const txt = document.getElementById('cert-alert-text');
+          const expDate = info.certExpiresAt ? new Date(info.certExpiresAt).toLocaleDateString('es-ES') : '';
+          txt.textContent = info.certDaysLeft > 0
+            ? `⚠ Aviso: Tu certificado de Butaca 7 en Samsung TV caduca en ${info.certDaysLeft} días (${expDate}). Ejecuta ./tizen-app/reinstall-tv.sh en tu Mac para renovarlo.`
+            : `⚠ Tu certificado de Samsung TV caducó (${expDate}). Renueva en tu Mac con Certificate Manager + ./tizen-app/reinstall-tv.sh.`;
+          banner.style.display = 'block';
         }
       } catch {}
       const remoteUrl = `${baseUrl}/remote?room=${roomId}`;
