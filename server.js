@@ -966,7 +966,7 @@ async function resolveViaRealDebrid(infoHash) {
   return { downloadUrl: unData.download, filename: unData.filename || target.path || 'video.mp4' };
 }
 
-async function resolveViaTorBox(infoHash) {
+async function resolveViaTorBox(infoHash, reqIdx = null) {
   const key = debridConfig.torboxKey;
   if (!key) return null;
   const headers = { Authorization: `Bearer ${key}` };
@@ -993,8 +993,15 @@ async function resolveViaTorBox(infoHash) {
   if (!t || !t.download_present) throw new Error('Torrent not cached on TorBox');
 
   const videoRe = /\.(mp4|m4v|mkv|webm|avi|m2ts|ts)$/i;
-  const files = (t.files || []).filter((f) => videoRe.test(f.short_name || f.name || ''));
-  const target = files.sort((a, b) => b.size - a.size)[0] || t.files?.[0];
+  const allFiles = Array.isArray(t.files) ? t.files : [];
+  let target = null;
+  if (reqIdx !== null && allFiles[reqIdx] && videoRe.test(allFiles[reqIdx].short_name || allFiles[reqIdx].name || '')) {
+    target = allFiles[reqIdx];
+  }
+  if (!target) {
+    const files = allFiles.filter((f) => videoRe.test(f.short_name || f.name || ''));
+    target = files.sort((a, b) => b.size - a.size)[0] || allFiles[0];
+  }
   if (!target) throw new Error('No video file in TorBox');
 
   const dlRes = await fetch(
@@ -1194,6 +1201,9 @@ async function prepareHttpStreamResponse(res, mediaUrl, filename, seekSec, reqAu
     return res.json({ mode: 'direct', url: mediaUrl, audioTracks: [], selectedAudioIdx: null });
   }
   if (isNativeMp4 && reqAudioIdx === null) {
+    if (!/\b(dual|multi)\b/i.test(filename)) {
+      return res.json({ mode: 'direct', url: mediaUrl, duration: 0, audioTracks: [], selectedAudioIdx: null });
+    }
     const probed = await probeMediaInfo(mediaUrl);
     const firstAudioIdx = probed.audioTracks[0]?.index ?? null;
     if (probed.audioTracks.length <= 1 || probed.spaIndex === null || probed.spaIndex === firstAudioIdx) {
@@ -1222,7 +1232,7 @@ app.get('/api/prepare-stream/:infoHash', async (req, res) => {
   try {
     // 0. If Comet provided a direct TorBox/RD playback URL, follow its 302 redirect straight to CDN
     const directEntry = streamDirectUrlMap.get(infoHash.toLowerCase());
-    if (directEntry && hasDebrid()) {
+    if (directEntry && hasDebrid() && reqIdx === null) {
       try {
         const headRes = await fetch(directEntry.url, { method: 'HEAD', redirect: 'manual' });
         const cdnUrl = headRes.headers.get('location') || directEntry.url;
@@ -1236,7 +1246,7 @@ app.get('/api/prepare-stream/:infoHash', async (req, res) => {
     if (hasDebrid()) {
       const debridResult = debridConfig.realDebridToken
         ? await resolveViaRealDebrid(infoHash)
-        : await resolveViaTorBox(infoHash);
+        : await resolveViaTorBox(infoHash, reqIdx);
       if (debridResult && debridResult.downloadUrl) {
         return await prepareHttpStreamResponse(res, debridResult.downloadUrl, debridResult.filename, seekSec, reqAudioIdx, sessionId);
       }
