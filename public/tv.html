@@ -465,6 +465,25 @@
     }
     #virtual-cursor.active { opacity: 1; }
     .player-overlay.hide-cursor { cursor: none; }
+    .mobile-remote-btn { display: none; }
+    @media (max-width: 900px) {
+      .topbar {
+        position: relative;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 12px;
+        padding: 16px;
+        background: #08090d;
+      }
+      .hero {
+        height: auto;
+        min-height: 44vh;
+        padding: 24px 16px;
+      }
+      .hero h1 { font-size: 28px; }
+      .categories-wrap { padding: 12px 16px 48px; }
+      .mobile-remote-btn { display: inline-block; }
+    }
   </style>
 </head>
 <body>
@@ -477,6 +496,7 @@
       <button id="toggle-hide-unavail" style="background:rgba(255,255,255,0.1);color:#e2e8f0;border:1px solid rgba(255,255,255,0.15);padding:7px 14px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;">Ocultar sin fuentes: NO</button>
       <button id="btn-debrid-cfg" style="background:rgba(255,255,255,0.1);color:#e2e8f0;border:1px solid rgba(255,255,255,0.15);padding:7px 14px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;">⚙ Debrid</button>
       <button id="btn-show-qr" style="background:rgba(255,255,255,0.1);color:#e2e8f0;border:1px solid rgba(255,255,255,0.15);padding:7px 14px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;">📱 Mando QR</button>
+      <button id="btn-open-remote" class="mobile-remote-btn" onclick="location.href='/remote'" style="background:var(--accent);color:#fff;border:none;padding:9px 14px;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;">📱 Abrir Control Remoto</button>
       <button id="btn-reload-tv" onclick="location.reload()" style="background:rgba(255,255,255,0.1);color:#e2e8f0;border:1px solid rgba(255,255,255,0.15);padding:7px 14px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;">🔄 Actualizar</button>
     </div>
     <div class="qr-card">
