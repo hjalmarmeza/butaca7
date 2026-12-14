@@ -12,6 +12,7 @@ const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
 
 const PORT = process.env.PORT || 3000;
+const SERVER_BOOT_ID = Date.now().toString(36);
 const TORRENT_CACHE_DIR = path.join(os.tmpdir(), 'butaca7-cache');
 const CONFIG_FILE = path.join(__dirname, 'config.json');
 
@@ -250,6 +251,7 @@ function getLocalIp() {
 
 app.get('/api/server-info', (_req, res) => {
   res.json({
+    bootId: SERVER_BOOT_ID,
     localUrl: `http://${getLocalIp()}:${PORT}`,
     hasRealDebrid: Boolean(debridConfig.realDebridToken),
     hasTorbox: Boolean(debridConfig.torboxKey),

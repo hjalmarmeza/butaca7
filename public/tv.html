@@ -468,6 +468,8 @@
       <input id="tv-search-input" type="search" placeholder="🔍 Buscar película, serie o anime..." style="background:rgba(18,21,30,0.92);color:#fff;border:1px solid rgba(255,255,255,0.18);padding:8px 14px;border-radius:10px;font-size:14px;width:270px;outline:none;" />
       <button id="toggle-hide-unavail" style="background:rgba(255,255,255,0.1);color:#e2e8f0;border:1px solid rgba(255,255,255,0.15);padding:7px 14px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;">Ocultar sin fuentes: NO</button>
       <button id="btn-debrid-cfg" style="background:rgba(255,255,255,0.1);color:#e2e8f0;border:1px solid rgba(255,255,255,0.15);padding:7px 14px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;">⚙ Debrid</button>
+      <button id="btn-show-qr" style="background:rgba(255,255,255,0.1);color:#e2e8f0;border:1px solid rgba(255,255,255,0.15);padding:7px 14px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;">📱 Mando QR</button>
+      <button id="btn-reload-tv" onclick="location.reload()" style="background:rgba(255,255,255,0.1);color:#e2e8f0;border:1px solid rgba(255,255,255,0.15);padding:7px 14px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;">🔄 Actualizar</button>
     </div>
     <div class="qr-card">
       <img id="qr-img" alt="QR Control Remoto" />
@@ -539,6 +541,21 @@
     </div>
   </div>
 
+  <!-- QR Remote Modal (accessible anytime, even during playback) -->
+  <div class="detail-modal" id="qr-modal" style="z-index:80;">
+    <div style="background:var(--surface);border:1px solid rgba(255,255,255,0.14);border-radius:18px;padding:28px 32px;max-width:420px;width:100%;text-align:center;">
+      <h2 style="margin-bottom:6px;">Conectar Mando del Celular</h2>
+      <p style="font-size:13px;color:var(--muted);margin-bottom:16px;">Escanea el código o abre la dirección desde tu celular:</p>
+      <img id="qr-modal-img" alt="QR Control Remoto" style="width:210px;height:210px;border-radius:12px;background:#fff;padding:8px;margin-bottom:14px;" />
+      <div style="font-size:15px;margin-bottom:6px;">Sala fija: <strong id="qr-modal-code" class="room-code" style="font-size:20px;">------</strong></div>
+      <div id="qr-modal-url" style="font-size:12px;color:#93c5fd;word-break:break-all;margin-bottom:18px;"></div>
+      <div style="display:flex;gap:10px;justify-content:center;">
+        <button class="btn-info" id="qr-new-code">🔄 Nuevo código</button>
+        <button class="btn-play" id="qr-close">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Fullscreen Player -->
   <div class="player-overlay" id="player-overlay">
     <div class="player-header">
@@ -546,6 +563,7 @@
       <div class="player-controls">
         <div id="source-buttons" style="display:flex;gap:8px;flex-wrap:wrap;"></div>
         <select id="audio-track-select" class="season-select" style="display:none;margin-bottom:0;max-width:220px;" title="Cambiar pista de audio"></select>
+        <button class="btn-source" id="btn-player-qr" title="Mostrar QR del mando">📱 Mando</button>
         <button class="btn-close" id="btn-close">✕ Cerrar</button>
       </div>
     </div>
@@ -568,16 +586,32 @@
   </div>
 
   <script>
-    const roomId = sessionStorage.getItem('butaca7_room') || Math.random().toString(36).substring(2, 8).toUpperCase();
-    sessionStorage.setItem('butaca7_room', roomId);
+    let roomId = localStorage.getItem('butaca7_room') || Math.random().toString(36).substring(2, 8).toUpperCase();
+    localStorage.setItem('butaca7_room', roomId);
+    let initialBootId = null;
 
     document.getElementById('room-code').textContent = roomId;
+
+    const qrModal = document.getElementById('qr-modal');
+    function openQrModal() { qrModal.classList.add('active'); }
+    function closeQrModal() { qrModal.classList.remove('active'); }
+    document.getElementById('btn-show-qr').onclick = openQrModal;
+    document.getElementById('btn-player-qr').onclick = openQrModal;
+    document.getElementById('qr-close').onclick = closeQrModal;
+    document.getElementById('qr-new-code').onclick = () => {
+      roomId = Math.random().toString(36).substring(2, 8).toUpperCase();
+      localStorage.setItem('butaca7_room', roomId);
+      document.getElementById('room-code').textContent = roomId;
+      setupQR();
+      if (ws) { try { ws.close(); } catch {} }
+    };
 
     async function setupQR() {
       let baseUrl = location.origin;
       try {
         const res = await fetch('/api/server-info');
         const info = await res.json();
+        if (info.bootId && !initialBootId) initialBootId = info.bootId;
         if ((location.hostname === 'localhost' || location.hostname === '127.0.0.1') && info.localUrl) {
           baseUrl = info.localUrl;
         }
@@ -594,9 +628,37 @@
         }
       } catch {}
       const remoteUrl = `${baseUrl}/remote?room=${roomId}`;
-      document.getElementById('qr-img').src = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(remoteUrl)}`;
+      const qrSrc = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(remoteUrl)}`;
+      document.getElementById('qr-img').src = qrSrc;
+      document.getElementById('qr-modal-img').src = qrSrc;
+      document.getElementById('qr-modal-code').textContent = roomId;
+      document.getElementById('qr-modal-url').textContent = remoteUrl;
     }
     setupQR();
+
+    async function checkServerUpdate() {
+      try {
+        const r = await fetch('/api/server-info', { cache: 'no-store' });
+        const info = await r.json();
+        if (info.bootId && initialBootId && info.bootId !== initialBootId) {
+          if (!overlay.classList.contains('active') || video.paused) {
+            location.reload();
+          }
+        }
+      } catch {}
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        if (overlay.classList.contains('active') && !video.paused) {
+          video.pause();
+          if (activePlayMeta) saveProgress(activePlayMeta, getAbsoluteTime(), hlsTotalDuration || video.duration);
+        }
+      } else {
+        checkServerUpdate();
+      }
+    });
+    setInterval(checkServerUpdate, 5 * 60 * 1000);
 
     const debridModal = document.getElementById('debrid-modal');
     document.getElementById('btn-debrid-cfg').onclick = () => debridModal.classList.add('active');
@@ -794,6 +856,9 @@
           const el = document.getElementById('remote-status');
           el.textContent = msg.count > 0 ? `✓ ${msg.count} celular(es) conectado(s)` : 'Esperando celular...';
           el.style.color = msg.count > 0 ? '#4ade80' : '#9aa3b2';
+          if (msg.count > 0 && qrModal.classList.contains('active')) {
+            setTimeout(closeQrModal, 600);
+          }
         } else if (msg.type === 'PLAY_MEDIA') {
           closeDetail();
           playMedia(msg.item);
@@ -808,8 +873,13 @@
           video.muted = !video.muted;
           showPlayerControls();
         } else if (msg.type === 'CLOSE_PLAYER') {
+          closeQrModal();
           closePlayer();
           closeDetail();
+        } else if (msg.type === 'SHOW_QR') {
+          openQrModal();
+        } else if (msg.type === 'RELOAD_TV') {
+          location.reload();
         } else if (msg.type === 'CURSOR_MOVE') {
           updateCursor(msg.dx || 0, msg.dy || 0);
         } else if (msg.type === 'CURSOR_CLICK') {
@@ -849,15 +919,27 @@
       return best;
     }
 
-    document.addEventListener('keydown', (e) => {
+    window.addEventListener('keydown', (e) => {
       const tag = document.activeElement?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
-      const isBack = e.key === 'Escape' || e.keyCode === 10009 || e.key === 'XF86Back';
+      const isBack = e.key === 'Escape' || e.keyCode === 10009 || e.key === 'XF86Back' || e.key === 'BrowserBack' || e.key === 'Backspace';
+      if (qrModal.classList.contains('active')) {
+        if (isBack) { e.preventDefault(); closeQrModal(); }
+        return;
+      }
+      if (debridModal.classList.contains('active')) {
+        if (isBack) { e.preventDefault(); debridModal.classList.remove('active'); }
+        return;
+      }
       if (overlay.classList.contains('active')) {
         if (isBack) { e.preventDefault(); closePlayer(); }
         else if (e.key === 'ArrowLeft') { e.preventDefault(); jumpVideo(-15); }
         else if (e.key === 'ArrowRight') { e.preventDefault(); jumpVideo(15); }
+        else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          showPlayerControls();
+          if (e.key === 'ArrowUp') document.getElementById('btn-close').focus();
+        }
         else if (e.key === 'Enter' || e.key === ' ' || e.keyCode === 415 || e.keyCode === 10252) {
           e.preventDefault();
           if (video.paused) video.play(); else video.pause();
