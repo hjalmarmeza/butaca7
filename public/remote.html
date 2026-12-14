@@ -19,11 +19,16 @@
       --muted: #9aa3b2;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      max-width: 100vw;
+      overflow-x: hidden;
+    }
     body {
       background: var(--bg);
       color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      padding: 16px;
+      padding: 14px;
       padding-bottom: 40px;
       touch-action: manipulation;
     }
@@ -93,11 +98,15 @@
       background: #1e2436;
       color: #fff;
       border: 1px solid rgba(255,255,255,0.08);
-      padding: 13px 10px;
+      padding: 12px 6px;
       border-radius: 12px;
-      font-size: 14px;
+      font-size: 13px;
       font-weight: 600;
       cursor: pointer;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     button:active { transform: scale(0.97); }
     button.primary {
@@ -155,8 +164,8 @@
   </div>
 
   <!-- Room / Quick Reconnect -->
-  <div class="controls-card" style="display:flex;gap:8px;align-items:center;padding:10px 14px;">
-    <input type="text" id="room-code-input" maxlength="8" autocapitalize="characters" autocomplete="off" placeholder="Código de sala (ej. ABC123)" style="flex:1;background:#08090d;color:#fff;border:1px solid rgba(255,255,255,0.16);border-radius:8px;padding:10px 12px;font-size:16px;text-transform:uppercase;letter-spacing:2px;outline:none;" />
+  <div class="controls-card" style="display:flex;gap:8px;align-items:center;padding:10px 12px;width:100%;">
+    <input type="text" id="room-code-input" maxlength="8" autocapitalize="characters" autocomplete="off" placeholder="Código TV" style="flex:1 1 0%;min-width:0;width:0;background:#08090d;color:#fff;border:1px solid rgba(255,255,255,0.16);border-radius:8px;padding:10px 12px;font-size:16px;text-transform:uppercase;letter-spacing:1px;outline:none;" />
     <button type="button" onclick="switchRoom()" style="flex:0 0 auto;padding:10px 14px;">Conectar</button>
   </div>
 
