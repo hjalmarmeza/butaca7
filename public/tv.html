@@ -773,16 +773,22 @@
       }
     }
 
+    let waitingTimer = null;
     video.addEventListener('playing', () => {
+      clearTimeout(waitingTimer);
       hasPlaybackStarted = true;
       midPlayRetryCount = 0;
       playerStatus.classList.remove('visible');
     });
     video.addEventListener('waiting', () => {
-      if (video.src) {
-        playerStatus.textContent = 'Cargando video (buffering)...';
-        playerStatus.classList.add('visible');
-      }
+      clearTimeout(waitingTimer);
+      if (!video.src) return;
+      waitingTimer = setTimeout(() => {
+        if (video.src && video.readyState < 3 && !video.paused) {
+          playerStatus.textContent = 'Cargando video (buffering)...';
+          playerStatus.classList.add('visible');
+        }
+      }, 1200);
     });
     video.addEventListener('error', () => {
       if (!video.src) return;
@@ -1338,10 +1344,29 @@
             video.src = data.url;
             video.play().catch(() => {});
           } else if (window.Hls && Hls.isSupported()) {
-            hlsInstance = new Hls();
+            hlsInstance = new Hls({
+              startPosition: 0,
+              maxBufferLength: 60,
+              maxMaxBufferLength: 120,
+              backBufferLength: 30,
+              liveSyncDurationCount: 6,
+              liveMaxLatencyDurationCount: 20,
+              fragLoadingMaxRetry: 6,
+              manifestLoadingMaxRetry: 6,
+            });
             hlsInstance.loadSource(data.url);
             hlsInstance.attachMedia(video);
             hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => video.play().catch(() => {}));
+            hlsInstance.on(Hls.Events.ERROR, (_ev, errData) => {
+              if (!errData.fatal) return;
+              if (errData.type === Hls.ErrorTypes.NETWORK_ERROR) {
+                hlsInstance.startLoad();
+              } else if (errData.type === Hls.ErrorTypes.MEDIA_ERROR) {
+                hlsInstance.recoverMediaError();
+              } else if (!hasPlaybackStarted) {
+                tryNextSource();
+              }
+            });
           } else {
             tryNextSource();
           }

@@ -709,9 +709,9 @@ function scoreStream(s, isCached = false) {
   if (isCached) score += hasDebrid() ? 450 : 150;
   if (isLat) score += 60;
   if (isSpa) score += 40;
-  if (/fullbluray|fulluhd|bdremux|2160p|4k|uhd/.test(text)) score -= 240;
-  if (/x265|hevc/.test(text)) score -= 60;
-  if (/\.mp4|\.m4v|\.webm/.test(text)) score += 80;
+  if (/fullbluray|fulluhd|bdremux|2160p|4k|uhd/.test(text)) score -= 450;
+  if (/x265|hevc/.test(text)) score -= 350;
+  if (/\.mp4|\.m4v|\.webm/.test(text)) score += 180;
   else if (/\.mkv/.test(text)) score += 30;
   if (/1080p/.test(text)) score += 45;
   else if (/720p/.test(text)) score += 40;
@@ -1001,23 +1001,25 @@ async function startHlsFromInput(inputSource, filename, seekSec = 0, explicitAud
     : ['-map', '0:v:0', '-map', '0:a:0?'];
 
   const videoArgs = needsH264
-    ? ['-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-crf', '23', '-pix_fmt', 'yuv420p', '-vf', "scale='min(1280,iw)':-2"]
+    ? ['-c:v', 'libx264', '-threads', '2', '-preset', 'ultrafast', '-tune', 'zerolatency', '-crf', '24', '-pix_fmt', 'yuv420p', '-vf', "scale='min(1280,iw)':-2"]
     : ['-c:v', 'copy'];
 
-  const seekArgs = seekSec > 0 && isUrl ? ['-ss', String(seekSec)] : [];
+  const inputFlags = isUrl
+    ? ['-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5', ...(seekSec > 0 ? ['-ss', String(seekSec)] : [])]
+    : [];
 
   const ff = spawn(FFMPEG_BIN, [
-    ...seekArgs,
+    ...inputFlags,
     '-i', isUrl ? inputSource : 'pipe:0',
     ...mapArgs,
     ...videoArgs,
     '-c:a', 'aac',
     '-ac', '2',
-    '-b:a', '192k',
+    '-b:a', '160k',
     '-f', 'hls',
-    '-hls_time', '3',
-    '-hls_list_size', '0',
-    '-hls_flags', 'append_list+omit_endlist',
+    '-hls_time', '6',
+    '-hls_list_size', '40',
+    '-hls_flags', 'delete_segments+omit_endlist',
     '-hls_segment_filename', path.join(HLS_DIR, 'seg_%04d.ts'),
     playlistPath,
   ], { stdio: [isUrl ? 'ignore' : 'pipe', 'ignore', 'ignore'] });
@@ -1033,10 +1035,15 @@ async function startHlsFromInput(inputSource, filename, seekSec = 0, explicitAud
   const start = Date.now();
   await new Promise((resolve, reject) => {
     const check = setInterval(() => {
-      if (fs.existsSync(playlistPath) && fs.readFileSync(playlistPath, 'utf8').includes('.ts')) {
-        clearInterval(check);
-        resolve();
-      } else if (Date.now() - start > 20000) {
+      if (fs.existsSync(playlistPath)) {
+        const content = fs.readFileSync(playlistPath, 'utf8');
+        if ((content.match(/\.ts/g) || []).length >= 2) {
+          clearInterval(check);
+          resolve();
+          return;
+        }
+      }
+      if (Date.now() - start > 25000) {
         clearInterval(check);
         reject(new Error('HLS startup timeout'));
       }
