@@ -411,7 +411,7 @@ async function resolveStreamsForId(type, id, fastMode = false) {
   const ADULT_SPAM_RE = /\b(xxx|porn\w*|brazzers|bangbros|naughtyamerica|realitykings|evilangel|blacked|tushy|vixen|deeper|hentai|onlyfans|milf|fuck\w*|pussy|cock|dick|blowjob|cumshot|threesome|orgy|gangbang|xvideos|pornhub|xnxx|redtube|nsfw|lolita|shemale|sexmex|legalporno)\b|private\s*-\s*/i;
 
   const seen = new Set();
-  const torrentStreams = collected
+  const mappedStreams = collected
     .map((s) => {
       const bingeHash = s.behaviorHints?.bingeGroup?.split('|')[2];
       const infoHash = (s.infoHash || bingeHash || '').toLowerCase();
@@ -445,6 +445,7 @@ async function resolveStreamsForId(type, id, fastMode = false) {
       }
 
       return {
+        rawStream: s,
         infoHash,
         fileIdx: s.fileIdx ?? null,
         label,
@@ -454,7 +455,27 @@ async function resolveStreamsForId(type, id, fastMode = false) {
         isMp4: /\.mp4|\.m4v|\.webm/i.test(`${desc} ${filename}`),
         score: scoreStream(s, isCached),
       };
-    })
+    });
+
+  if (debridConfig.torboxKey && mappedStreams.length > 0) {
+    const unchecked = mappedStreams.filter((x) => !x.isCached).map((x) => x.infoHash);
+    if (unchecked.length > 0) {
+      const tbCached = await checkTorboxCachedBatch(unchecked);
+      mappedStreams.forEach((x) => {
+        if (!x.isCached && tbCached.has(x.infoHash)) {
+          x.isCached = true;
+          x.label = `[TB⚡] ${x.label}`;
+          x.score = scoreStream(x.rawStream, true);
+        }
+      });
+    }
+  }
+
+  const cachedOnly = debridConfig.torboxKey ? mappedStreams.filter((x) => x.isCached) : [];
+  const pool = cachedOnly.length > 0 ? cachedOnly : mappedStreams;
+
+  const torrentStreams = pool
+    .map(({ rawStream: _omit, ...rest }) => rest)
     .filter((s) => s.score > -700)
     .sort((a, b) => b.score - a.score)
     .slice(0, 8);
