@@ -774,10 +774,51 @@
     }
 
     let waitingTimer = null;
+    let lastWatchPos = -1;
+    let lastProgressAt = Date.now();
+    let isRecoveringPlayback = false;
+
+    function recoverCurrentPlayback(reasonText = 'Reconectando stream en el punto actual...') {
+      const activeStream = currentStreams[currentStreamIdx];
+      if (!activeStream || isRecoveringPlayback) return false;
+      if (midPlayRetryCount >= 3) {
+        playerStatus.textContent = 'Se interrumpió el video. Elige otra Fuente arriba (preferible MP4) o Cerrar.';
+        playerStatus.classList.add('visible');
+        return false;
+      }
+      isRecoveringPlayback = true;
+      midPlayRetryCount += 1;
+      playerStatus.textContent = reasonText;
+      playerStatus.classList.add('visible');
+      const atSec = Math.floor(getAbsoluteTime());
+      selectTorrentStream(activeStream, atSec, selectedAudioIdx, true).finally(() => {
+        isRecoveringPlayback = false;
+        lastProgressAt = Date.now();
+      });
+      return true;
+    }
+
+    setInterval(() => {
+      if (!overlay.classList.contains('active') || !hasPlaybackStarted || video.paused || video.ended || isRecoveringPlayback) {
+        lastWatchPos = video.currentTime || 0;
+        lastProgressAt = Date.now();
+        return;
+      }
+      const cur = video.currentTime || 0;
+      if (Math.abs(cur - lastWatchPos) >= 0.3) {
+        lastWatchPos = cur;
+        lastProgressAt = Date.now();
+      } else if (Date.now() - lastProgressAt >= 8500) {
+        recoverCurrentPlayback(`Reanudando en ${formatTime(getAbsoluteTime())}...`);
+      }
+    }, 2000);
+
     video.addEventListener('playing', () => {
       clearTimeout(waitingTimer);
       hasPlaybackStarted = true;
       midPlayRetryCount = 0;
+      lastWatchPos = video.currentTime || 0;
+      lastProgressAt = Date.now();
       playerStatus.classList.remove('visible');
     });
     video.addEventListener('waiting', () => {
@@ -793,16 +834,7 @@
     video.addEventListener('error', () => {
       if (!video.src) return;
       if (hasPlaybackStarted) {
-        const activeStream = currentStreams[currentStreamIdx];
-        if (activeStream && midPlayRetryCount < 1) {
-          midPlayRetryCount += 1;
-          playerStatus.textContent = 'Reconectando la misma película...';
-          playerStatus.classList.add('visible');
-          selectTorrentStream(activeStream, Math.floor(getAbsoluteTime()), selectedAudioIdx, true);
-          return;
-        }
-        playerStatus.textContent = 'Se cortó la conexión del video. Elige otra Fuente arriba o pulsa Cerrar.';
-        playerStatus.classList.add('visible');
+        recoverCurrentPlayback('Reconectando la misma película...');
         return;
       }
       tryNextSource();
@@ -1359,8 +1391,11 @@
             hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => video.play().catch(() => {}));
             hlsInstance.on(Hls.Events.ERROR, (_ev, errData) => {
               if (!errData.fatal) return;
-              if (errData.type === Hls.ErrorTypes.NETWORK_ERROR) {
-                hlsInstance.startLoad();
+              if (errData.response?.code === 503 && hasPlaybackStarted) {
+                recoverCurrentPlayback(`Reanudando en ${formatTime(getAbsoluteTime())}...`);
+              } else if (errData.type === Hls.ErrorTypes.NETWORK_ERROR) {
+                if (hasPlaybackStarted) recoverCurrentPlayback('Reconectando señal...');
+                else hlsInstance.startLoad();
               } else if (errData.type === Hls.ErrorTypes.MEDIA_ERROR) {
                 hlsInstance.recoverMediaError();
               } else if (!hasPlaybackStarted) {

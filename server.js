@@ -57,6 +57,20 @@ let activeEnginePromise = null;
 let activeInfoHash = null;
 let activeFfmpeg = null;
 let activeFileStream = null;
+let hlsState = { lastSegReq: 0, paused: false, ended: false, failed: false, timer: null };
+
+function stopActiveFfmpeg() {
+  if (hlsState.timer) {
+    clearInterval(hlsState.timer);
+    hlsState.timer = null;
+  }
+  if (activeFfmpeg) {
+    activeFfmpeg._manuallyStopped = true;
+    try { activeFfmpeg.kill('SIGCONT'); } catch {}
+    try { activeFfmpeg.kill('SIGKILL'); } catch {}
+    activeFfmpeg = null;
+  }
+}
 const streamTrackersMap = new Map();
 const streamDirectUrlMap = new Map();
 const HLS_DIR = path.join(TORRENT_CACHE_DIR, 'hls');
@@ -86,10 +100,7 @@ function stopActiveTorrent() {
     try { activeFileStream.destroy(); } catch {}
     activeFileStream = null;
   }
-  if (activeFfmpeg) {
-    try { activeFfmpeg.kill('SIGKILL'); } catch {}
-    activeFfmpeg = null;
-  }
+  stopActiveFfmpeg();
   activeEnginePromise = null;
   if (activeEngine) {
     const engineToStop = activeEngine;
@@ -711,7 +722,7 @@ function scoreStream(s, isCached = false) {
   if (isSpa) score += 40;
   if (/fullbluray|fulluhd|bdremux|2160p|4k|uhd/.test(text)) score -= 450;
   if (/x265|hevc/.test(text)) score -= 350;
-  if (/\.mp4|\.m4v|\.webm/.test(text)) score += 180;
+  if (/\.mp4|\.m4v|\.webm/.test(text)) score += hasDebrid() ? 380 : 120;
   else if (/\.mkv/.test(text)) score += 30;
   if (/1080p/.test(text)) score += 45;
   else if (/720p/.test(text)) score += 40;
@@ -811,8 +822,32 @@ function getOrStartEngine(infoHash) {
   return activeEnginePromise;
 }
 
+function getHighestHlsSeg() {
+  try {
+    const files = fs.readdirSync(HLS_DIR);
+    let maxSeg = -1;
+    for (const f of files) {
+      const m = f.match(/^seg_(\d+)\.ts$/);
+      if (m) maxSeg = Math.max(maxSeg, Number(m[1]));
+    }
+    return maxSeg;
+  } catch {
+    return -1;
+  }
+}
+
 app.use('/api/hls', (req, res, next) => {
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  if (req.path.endsWith('.m3u8') && hlsState.failed) {
+    return res.status(503).send('HLS stream interrupted');
+  }
+  const segMatch = req.path.match(/seg_(\d+)\.ts/);
+  if (segMatch) {
+    hlsState.lastSegReq = Math.max(hlsState.lastSegReq, Number(segMatch[1]));
+    if (hlsState.paused && activeFfmpeg && getHighestHlsSeg() - hlsState.lastSegReq < 15) {
+      try { activeFfmpeg.kill('SIGCONT'); hlsState.paused = false; } catch {}
+    }
+  }
   next();
 }, express.static(HLS_DIR));
 
@@ -978,10 +1013,8 @@ async function startHlsFromInput(inputSource, filename, seekSec = 0, explicitAud
     try { activeFileStream.destroy(); } catch {}
     activeFileStream = null;
   }
-  if (activeFfmpeg) {
-    try { activeFfmpeg.kill('SIGKILL'); } catch {}
-    activeFfmpeg = null;
-  }
+  stopActiveFfmpeg();
+  hlsState = { lastSegReq: 0, paused: false, ended: false, failed: false, timer: null };
   fs.rmSync(HLS_DIR, { recursive: true, force: true });
   fs.mkdirSync(HLS_DIR, { recursive: true });
 
@@ -1018,8 +1051,8 @@ async function startHlsFromInput(inputSource, filename, seekSec = 0, explicitAud
     '-b:a', '160k',
     '-f', 'hls',
     '-hls_time', '6',
-    '-hls_list_size', '40',
-    '-hls_flags', 'delete_segments+omit_endlist',
+    '-hls_list_size', '0',
+    '-hls_flags', 'append_list+omit_endlist',
     '-hls_segment_filename', path.join(HLS_DIR, 'seg_%04d.ts'),
     playlistPath,
   ], { stdio: [isUrl ? 'ignore' : 'pipe', 'ignore', 'ignore'] });
@@ -1030,7 +1063,37 @@ async function startHlsFromInput(inputSource, filename, seekSec = 0, explicitAud
     activeFileStream = fileStream;
     fileStream.pipe(ff.stdin);
   }
-  ff.on('error', () => {});
+
+  if (isUrl) {
+    hlsState.timer = setInterval(() => {
+      if (!activeFfmpeg || activeFfmpeg !== ff) return;
+      const ahead = getHighestHlsSeg() - hlsState.lastSegReq;
+      if (ahead >= 35 && !hlsState.paused) {
+        try { ff.kill('SIGSTOP'); hlsState.paused = true; } catch {}
+      } else if (ahead < 15 && hlsState.paused) {
+        try { ff.kill('SIGCONT'); hlsState.paused = false; } catch {}
+      }
+    }, 500);
+  }
+
+  ff.on('close', (code) => {
+    if (hlsState.timer) { clearInterval(hlsState.timer); hlsState.timer = null; }
+    if (ff._manuallyStopped) return;
+    if (code === 0) {
+      hlsState.ended = true;
+      try {
+        if (fs.existsSync(playlistPath)) {
+          const cur = fs.readFileSync(playlistPath, 'utf8');
+          if (!cur.includes('#EXT-X-ENDLIST')) fs.appendFileSync(playlistPath, '\n#EXT-X-ENDLIST\n');
+        }
+      } catch {}
+    } else {
+      hlsState.failed = true;
+    }
+  });
+  ff.on('error', () => {
+    if (!ff._manuallyStopped) hlsState.failed = true;
+  });
 
   const start = Date.now();
   await new Promise((resolve, reject) => {
