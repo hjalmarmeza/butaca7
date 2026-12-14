@@ -55,25 +55,41 @@ for (const candidate of ['/opt/homebrew/bin/ffprobe', '/usr/local/bin/ffprobe', 
 let activeEngine = null;
 let activeEnginePromise = null;
 let activeInfoHash = null;
-let activeFfmpeg = null;
-let activeFileStream = null;
-let hlsState = { lastSegReq: 0, paused: false, ended: false, failed: false, timer: null };
-
-function stopActiveFfmpeg() {
-  if (hlsState.timer) {
-    clearInterval(hlsState.timer);
-    hlsState.timer = null;
-  }
-  if (activeFfmpeg) {
-    activeFfmpeg._manuallyStopped = true;
-    try { activeFfmpeg.kill('SIGCONT'); } catch {}
-    try { activeFfmpeg.kill('SIGKILL'); } catch {}
-    activeFfmpeg = null;
-  }
-}
+const hlsSessions = new Map();
 const streamTrackersMap = new Map();
 const streamDirectUrlMap = new Map();
-const HLS_DIR = path.join(TORRENT_CACHE_DIR, 'hls');
+
+function sanitizeSessionId(raw) {
+  const cleaned = String(raw || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24);
+  return cleaned || 'default';
+}
+
+function getHlsDir(sessionId) {
+  return path.join(TORRENT_CACHE_DIR, `hls-${sanitizeSessionId(sessionId)}`);
+}
+
+function stopHlsSession(sessionId) {
+  const key = sanitizeSessionId(sessionId);
+  const sess = hlsSessions.get(key);
+  if (!sess) return;
+  hlsSessions.delete(key);
+  if (sess.timer) clearInterval(sess.timer);
+  if (sess.fileStream) {
+    try { sess.fileStream.destroy(); } catch {}
+  }
+  if (sess.ff) {
+    sess.ff._manuallyStopped = true;
+    try { sess.ff.kill('SIGCONT'); } catch {}
+    try { sess.ff.kill('SIGKILL'); } catch {}
+  }
+  cleanTorrentCache(sess.dir);
+}
+
+function stopAllHlsSessions() {
+  for (const key of [...hlsSessions.keys()]) {
+    stopHlsSession(key);
+  }
+}
 
 function getCometAddonBase() {
   const services = [];
@@ -95,12 +111,12 @@ function cleanTorrentCache(targetDir = TORRENT_CACHE_DIR) {
   } catch {}
 }
 
-function stopActiveTorrent() {
-  if (activeFileStream) {
-    try { activeFileStream.destroy(); } catch {}
-    activeFileStream = null;
+function stopActiveTorrent(sessionId = null) {
+  if (sessionId) {
+    stopHlsSession(sessionId);
+    return;
   }
-  stopActiveFfmpeg();
+  stopAllHlsSessions();
   activeEnginePromise = null;
   if (activeEngine) {
     const engineToStop = activeEngine;
@@ -118,6 +134,21 @@ function stopActiveTorrent() {
 }
 
 cleanTorrentCache();
+setInterval(() => {
+  const now = Date.now();
+  for (const [key, sess] of hlsSessions.entries()) {
+    if (now - sess.lastAccessAt > 150000) {
+      stopHlsSession(key);
+    }
+  }
+  if (catalogCache.size > 200) catalogCache.clear();
+  if (streamsCache.size > 400) streamsCache.clear();
+  if (metaCache.size > 400) metaCache.clear();
+  if (streamDirectUrlMap.size > 800) streamDirectUrlMap.clear();
+}, 60000);
+
+process.on('uncaughtException', (err) => console.error('[Butaca 7] Uncaught exception:', err.message));
+process.on('unhandledRejection', (err) => console.error('[Butaca 7] Unhandled rejection:', err?.message || err));
 process.on('SIGINT', () => { stopActiveTorrent(); process.exit(0); });
 process.on('SIGTERM', () => { stopActiveTorrent(); process.exit(0); });
 
@@ -822,9 +853,9 @@ function getOrStartEngine(infoHash) {
   return activeEnginePromise;
 }
 
-function getHighestHlsSeg() {
+function getHighestHlsSeg(dir) {
   try {
-    const files = fs.readdirSync(HLS_DIR);
+    const files = fs.readdirSync(dir);
     let maxSeg = -1;
     for (const f of files) {
       const m = f.match(/^seg_(\d+)\.ts$/);
@@ -836,20 +867,39 @@ function getHighestHlsSeg() {
   }
 }
 
-app.use('/api/hls', (req, res, next) => {
+app.get('/api/hls/:sessionId/:file', (req, res) => {
+  const key = sanitizeSessionId(req.params.sessionId);
+  const file = String(req.params.file || '');
+  if (!/^(playlist\.m3u8|seg_\d+\.ts)$/.test(file)) {
+    return res.status(400).send('Invalid HLS file');
+  }
+  const sess = hlsSessions.get(key);
+  if (!sess) {
+    return res.status(404).send('HLS session not found');
+  }
+  sess.lastAccessAt = Date.now();
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-  if (req.path.endsWith('.m3u8') && hlsState.failed) {
+  if (file === 'playlist.m3u8' && sess.failed) {
     return res.status(503).send('HLS stream interrupted');
   }
-  const segMatch = req.path.match(/seg_(\d+)\.ts/);
+  const segMatch = file.match(/^seg_(\d+)\.ts$/);
   if (segMatch) {
-    hlsState.lastSegReq = Math.max(hlsState.lastSegReq, Number(segMatch[1]));
-    if (hlsState.paused && activeFfmpeg && getHighestHlsSeg() - hlsState.lastSegReq < 15) {
-      try { activeFfmpeg.kill('SIGCONT'); hlsState.paused = false; } catch {}
+    sess.lastSegReq = Math.max(sess.lastSegReq, Number(segMatch[1]));
+    if (sess.paused && sess.ff && getHighestHlsSeg(sess.dir) - sess.lastSegReq < 15) {
+      try { sess.ff.kill('SIGCONT'); sess.paused = false; } catch {}
     }
   }
-  next();
-}, express.static(HLS_DIR));
+  const targetPath = path.join(sess.dir, file);
+  if (!fs.existsSync(targetPath)) {
+    return res.status(404).send('Not ready');
+  }
+  if (file === 'playlist.m3u8') {
+    res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
+  } else {
+    res.setHeader('Content-Type', 'video/mp2t');
+  }
+  return res.sendFile(targetPath);
+});
 
 function pickVideoFile(engine, reqIdx) {
   const videoRe = /\.(mp4|m4v|mkv|webm|avi|m2ts|ts)$/i;
@@ -1008,15 +1058,24 @@ function probeMediaInfo(inputSource) {
   });
 }
 
-async function startHlsFromInput(inputSource, filename, seekSec = 0, explicitAudioIdx = null, preProbed = null) {
-  if (activeFileStream) {
-    try { activeFileStream.destroy(); } catch {}
-    activeFileStream = null;
-  }
-  stopActiveFfmpeg();
-  hlsState = { lastSegReq: 0, paused: false, ended: false, failed: false, timer: null };
-  fs.rmSync(HLS_DIR, { recursive: true, force: true });
-  fs.mkdirSync(HLS_DIR, { recursive: true });
+async function startHlsFromInput(inputSource, filename, seekSec = 0, explicitAudioIdx = null, preProbed = null, sessionId = 'default') {
+  const safeSession = sanitizeSessionId(sessionId);
+  stopHlsSession(safeSession);
+  const hlsDir = getHlsDir(safeSession);
+  fs.mkdirSync(hlsDir, { recursive: true });
+
+  const sess = {
+    dir: hlsDir,
+    ff: null,
+    fileStream: null,
+    lastSegReq: 0,
+    lastAccessAt: Date.now(),
+    paused: false,
+    ended: false,
+    failed: false,
+    timer: null,
+  };
+  hlsSessions.set(safeSession, sess);
 
   const { spaIndex, duration, audioTracks } = preProbed || await probeMediaInfo(inputSource);
   const validExplicit = explicitAudioIdx !== null && Number.isInteger(explicitAudioIdx)
@@ -1024,10 +1083,10 @@ async function startHlsFromInput(inputSource, filename, seekSec = 0, explicitAud
   const chosenAudioIdx = validExplicit ? explicitAudioIdx : spaIndex;
   const selectedAudioIdx = chosenAudioIdx !== null ? chosenAudioIdx : (audioTracks[0]?.index ?? null);
 
-  const playlistPath = path.join(HLS_DIR, 'playlist.m3u8');
+  const playlistPath = path.join(hlsDir, 'playlist.m3u8');
   const isUrl = typeof inputSource === 'string';
   const needsH264 = /x265|hevc|2160|4k|\.avi$/i.test(filename);
-  console.log(`[Butaca 7] Streaming "${filename}" (${needsH264 ? 'H264 transcode' : 'H264 copy'})${chosenAudioIdx !== null ? ` audio=#${chosenAudioIdx}` : ''}${seekSec > 0 ? ` from ${seekSec}s` : ''}`);
+  console.log(`[Butaca 7][${safeSession}] Streaming "${filename}" (${needsH264 ? 'H264 transcode' : 'H264 copy'})${chosenAudioIdx !== null ? ` audio=#${chosenAudioIdx}` : ''}${seekSec > 0 ? ` from ${seekSec}s` : ''}`);
 
   const mapArgs = chosenAudioIdx !== null
     ? ['-map', '0:v:0', '-map', `0:${chosenAudioIdx}`]
@@ -1053,34 +1112,34 @@ async function startHlsFromInput(inputSource, filename, seekSec = 0, explicitAud
     '-hls_time', '6',
     '-hls_list_size', '0',
     '-hls_flags', 'append_list+omit_endlist',
-    '-hls_segment_filename', path.join(HLS_DIR, 'seg_%04d.ts'),
+    '-hls_segment_filename', path.join(hlsDir, 'seg_%04d.ts'),
     playlistPath,
   ], { stdio: [isUrl ? 'ignore' : 'pipe', 'ignore', 'ignore'] });
 
-  activeFfmpeg = ff;
+  sess.ff = ff;
   if (!isUrl) {
     const fileStream = inputSource.createReadStream();
-    activeFileStream = fileStream;
+    sess.fileStream = fileStream;
     fileStream.pipe(ff.stdin);
   }
 
   if (isUrl) {
-    hlsState.timer = setInterval(() => {
-      if (!activeFfmpeg || activeFfmpeg !== ff) return;
-      const ahead = getHighestHlsSeg() - hlsState.lastSegReq;
-      if (ahead >= 35 && !hlsState.paused) {
-        try { ff.kill('SIGSTOP'); hlsState.paused = true; } catch {}
-      } else if (ahead < 15 && hlsState.paused) {
-        try { ff.kill('SIGCONT'); hlsState.paused = false; } catch {}
+    sess.timer = setInterval(() => {
+      if (!hlsSessions.has(safeSession) || sess.ff !== ff) return;
+      const ahead = getHighestHlsSeg(sess.dir) - sess.lastSegReq;
+      if (ahead >= 35 && !sess.paused) {
+        try { ff.kill('SIGSTOP'); sess.paused = true; } catch {}
+      } else if (ahead < 15 && sess.paused) {
+        try { ff.kill('SIGCONT'); sess.paused = false; } catch {}
       }
     }, 500);
   }
 
   ff.on('close', (code) => {
-    if (hlsState.timer) { clearInterval(hlsState.timer); hlsState.timer = null; }
+    if (sess.timer) { clearInterval(sess.timer); sess.timer = null; }
     if (ff._manuallyStopped) return;
     if (code === 0) {
-      hlsState.ended = true;
+      sess.ended = true;
       try {
         if (fs.existsSync(playlistPath)) {
           const cur = fs.readFileSync(playlistPath, 'utf8');
@@ -1088,11 +1147,11 @@ async function startHlsFromInput(inputSource, filename, seekSec = 0, explicitAud
         }
       } catch {}
     } else {
-      hlsState.failed = true;
+      sess.failed = true;
     }
   });
   ff.on('error', () => {
-    if (!ff._manuallyStopped) hlsState.failed = true;
+    if (!ff._manuallyStopped) sess.failed = true;
   });
 
   const start = Date.now();
@@ -1114,7 +1173,7 @@ async function startHlsFromInput(inputSource, filename, seekSec = 0, explicitAud
   });
 
   return {
-    url: `/api/hls/playlist.m3u8?v=${Date.now()}`,
+    url: `/api/hls/${encodeURIComponent(safeSession)}/playlist.m3u8?v=${Date.now()}`,
     duration,
     seekOffset: seekSec,
     audioTracks,
@@ -1122,7 +1181,7 @@ async function startHlsFromInput(inputSource, filename, seekSec = 0, explicitAud
   };
 }
 
-async function prepareHttpStreamResponse(res, mediaUrl, filename, seekSec, reqAudioIdx) {
+async function prepareHttpStreamResponse(res, mediaUrl, filename, seekSec, reqAudioIdx, sessionId = 'default') {
   const ext = path.extname(filename).toLowerCase();
   const isNativeMp4 = ext === '.mp4' || ext === '.m4v' || ext === '.webm';
   if (!FFMPEG_BIN) {
@@ -1140,10 +1199,10 @@ async function prepareHttpStreamResponse(res, mediaUrl, filename, seekSec, reqAu
         selectedAudioIdx: firstAudioIdx,
       });
     }
-    const hlsInfo = await startHlsFromInput(mediaUrl, filename, seekSec, probed.spaIndex, probed);
+    const hlsInfo = await startHlsFromInput(mediaUrl, filename, seekSec, probed.spaIndex, probed, sessionId);
     return res.json({ mode: 'hls', ...hlsInfo });
   }
-  const hlsInfo = await startHlsFromInput(mediaUrl, filename, seekSec, reqAudioIdx);
+  const hlsInfo = await startHlsFromInput(mediaUrl, filename, seekSec, reqAudioIdx, null, sessionId);
   return res.json({ mode: 'hls', ...hlsInfo });
 }
 
@@ -1152,6 +1211,7 @@ app.get('/api/prepare-stream/:infoHash', async (req, res) => {
   const reqIdx = req.query.fileIdx !== undefined && req.query.fileIdx !== '' ? Number(req.query.fileIdx) : null;
   const seekSec = req.query.seek ? Math.max(0, Math.floor(Number(req.query.seek))) : 0;
   const reqAudioIdx = req.query.audioIdx !== undefined && req.query.audioIdx !== '' ? Number(req.query.audioIdx) : null;
+  const sessionId = sanitizeSessionId(req.query.session || 'default');
 
   try {
     // 0. If Comet provided a direct TorBox/RD playback URL, follow its 302 redirect straight to CDN
@@ -1160,7 +1220,7 @@ app.get('/api/prepare-stream/:infoHash', async (req, res) => {
       try {
         const headRes = await fetch(directEntry.url, { method: 'HEAD', redirect: 'manual' });
         const cdnUrl = headRes.headers.get('location') || directEntry.url;
-        return await prepareHttpStreamResponse(res, cdnUrl, directEntry.filename, seekSec, reqAudioIdx);
+        return await prepareHttpStreamResponse(res, cdnUrl, directEntry.filename, seekSec, reqAudioIdx, sessionId);
       } catch (e) {
         console.error('Comet playback redirect failed, falling back:', e.message);
       }
@@ -1172,7 +1232,7 @@ app.get('/api/prepare-stream/:infoHash', async (req, res) => {
         ? await resolveViaRealDebrid(infoHash)
         : await resolveViaTorBox(infoHash);
       if (debridResult && debridResult.downloadUrl) {
-        return await prepareHttpStreamResponse(res, debridResult.downloadUrl, debridResult.filename, seekSec, reqAudioIdx);
+        return await prepareHttpStreamResponse(res, debridResult.downloadUrl, debridResult.filename, seekSec, reqAudioIdx, sessionId);
       }
     }
 
@@ -1195,7 +1255,7 @@ app.get('/api/prepare-stream/:infoHash', async (req, res) => {
       return res.json({ mode: 'direct', url: `/api/play-torrent/${encodeURIComponent(infoHash)}${qs}`, audioTracks: [], selectedAudioIdx: null });
     }
 
-    const hlsInfo = await startHlsFromInput(file, file.name, 0, reqAudioIdx);
+    const hlsInfo = await startHlsFromInput(file, file.name, 0, reqAudioIdx, null, sessionId);
     return res.json({ mode: 'hls', ...hlsInfo });
   } catch (err) {
     console.error('Prepare stream error:', err.message);
@@ -1233,11 +1293,6 @@ app.get('/api/play-torrent/:infoHash', async (req, res) => {
 
     // Remux MKV / AVI / M2TS on the fly via ffmpeg (fast, zero video re-encoding) so Safari & all browsers play it
     if (!isNativeMp4 && FFMPEG_BIN) {
-      if (activeFfmpeg) {
-        try { activeFfmpeg.kill('SIGKILL'); } catch {}
-        activeFfmpeg = null;
-      }
-
       res.writeHead(200, {
         'Content-Type': 'video/mp4',
         'Transfer-Encoding': 'chunked',
@@ -1254,14 +1309,12 @@ app.get('/api/play-torrent/:infoHash', async (req, res) => {
         'pipe:1',
       ], { stdio: ['pipe', 'pipe', 'ignore'] });
 
-      activeFfmpeg = ff;
       fileStream.pipe(ff.stdin);
       ff.stdout.pipe(res);
 
       const cleanup = () => {
         try { fileStream.destroy(); } catch {}
         try { ff.kill('SIGKILL'); } catch {}
-        if (activeFfmpeg === ff) activeFfmpeg = null;
       };
       req.on('close', cleanup);
       ff.on('error', cleanup);
@@ -1388,9 +1441,61 @@ app.post('/api/verify-streams', async (req, res) => {
   return res.json(result);
 });
 
-app.post('/api/stop-torrent', (_req, res) => {
-  stopActiveTorrent();
+app.post('/api/stop-torrent', (req, res) => {
+  const session = req.query.session ? String(req.query.session) : null;
+  stopActiveTorrent(session);
   res.json({ ok: true });
+});
+
+app.get('/api/subtitles/:type/:id', async (req, res) => {
+  const type = req.params.type === 'series' ? 'series' : 'movie';
+  const id = String(req.params.id || '').trim();
+  if (!id) return res.json({ subtitles: [] });
+
+  try {
+    const r = await fetch(`https://opensubtitles-v3.strem.io/subtitles/${type}/${encodeURIComponent(id)}.json`);
+    if (!r.ok) return res.json({ subtitles: [] });
+    const data = await r.json();
+    const all = Array.isArray(data.subtitles) ? data.subtitles : [];
+    const spa = all
+      .filter((s) => s.url && /^(spa|es|spl|spn)$/i.test(String(s.lang || '').trim()))
+      .sort((a, b) => {
+        const aCd = /\bcd\s*[12]\b/i.test(a.subtitleFileName || '') ? 1 : 0;
+        const bCd = /\bcd\s*[12]\b/i.test(b.subtitleFileName || '') ? 1 : 0;
+        return aCd - bCd;
+      })
+      .slice(0, 8)
+      .map((s, idx) => ({
+        id: s.id || String(idx),
+        label: `Español ${idx + 1}${s.subtitleFileName ? ` • ${s.subtitleFileName.slice(0, 26)}` : ''}`,
+        url: `/api/subtitle-vtt?url=${encodeURIComponent(s.url)}`,
+      }));
+    return res.json({ subtitles: spa });
+  } catch {
+    return res.json({ subtitles: [] });
+  }
+});
+
+app.get('/api/subtitle-vtt', async (req, res) => {
+  const rawUrl = String(req.query.url || '').trim();
+  if (!rawUrl) return res.status(400).send('Missing url');
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:' || (!parsed.hostname.endsWith('.strem.io') && !parsed.hostname.endsWith('.opensubtitles.org'))) {
+      return res.status(403).send('Host not allowed');
+    }
+    const r = await fetch(rawUrl);
+    if (!r.ok) return res.status(502).send('Subtitle download failed');
+    let text = (await r.text()).replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    const vttBody = text
+      .replace(/(\d{2}:\d{2}:\d{2}),(\d{3})\s*-->\s*(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2 --> $3.$4')
+      .replace(/\{\\[^}]+\}/g, '');
+    res.setHeader('Content-Type', 'text/vtt; charset=utf-8');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    return res.send(`WEBVTT\n\n${vttBody}`);
+  } catch {
+    return res.status(500).send('Subtitle conversion error');
+  }
 });
 
 app.get('/api/search', async (req, res) => {

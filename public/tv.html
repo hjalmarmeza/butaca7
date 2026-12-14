@@ -432,6 +432,13 @@
     video#video-player.fit-cover {
       object-fit: cover;
     }
+    video#video-player::cue {
+      background: rgba(8, 9, 13, 0.78);
+      color: #ffffff;
+      font-size: 26px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95);
+    }
     .player-status {
       position: absolute;
       top: 50%; left: 50%;
@@ -590,7 +597,9 @@
       <h3 id="player-title">Reproduciendo</h3>
       <div class="player-controls">
         <div id="source-buttons" style="display:flex;gap:8px;flex-wrap:wrap;"></div>
-        <select id="audio-track-select" class="season-select" style="display:none;margin-bottom:0;max-width:220px;" title="Cambiar pista de audio"></select>
+        <select id="audio-track-select" class="season-select" style="display:none;margin-bottom:0;max-width:200px;" title="Cambiar pista de audio"></select>
+        <select id="sub-track-select" class="season-select" style="display:none;margin-bottom:0;max-width:190px;" title="Subtítulos en español"></select>
+        <button class="btn-source active" id="btn-next-episode" style="display:none;">⏭ Sig. Cap.</button>
         <button class="btn-source" id="btn-video-fit" title="Ajustar zoom de pantalla">🖼 Normal</button>
         <button class="btn-source" id="btn-player-qr" title="Mostrar QR del mando">📱 Mando</button>
         <button class="btn-close" id="btn-close">✕ Cerrar</button>
@@ -730,7 +739,10 @@
     const playerHeader = overlay.querySelector('.player-header');
     const playerTitle = document.getElementById('player-title');
     const audioSelect = document.getElementById('audio-track-select');
+    const subSelect = document.getElementById('sub-track-select');
+    const btnNextEp = document.getElementById('btn-next-episode');
     let hideControlsTimer = null;
+    let nextEpTimer = null;
 
     let currentStreams = [];
     let currentStreamIdx = 0;
@@ -739,6 +751,100 @@
     let hasPlaybackStarted = false;
     let midPlayRetryCount = 0;
     let hlsInstance = null;
+
+    function applySubtitleTrack(url) {
+      video.querySelectorAll('track').forEach((t) => t.remove());
+      for (let i = 0; i < video.textTracks.length; i++) {
+        video.textTracks[i].mode = 'disabled';
+      }
+      if (!url) return;
+      const track = document.createElement('track');
+      track.kind = 'subtitles';
+      track.srclang = 'es';
+      track.label = 'Español';
+      track.src = url;
+      track.default = true;
+      video.appendChild(track);
+      track.addEventListener('load', () => {
+        if (video.textTracks[0]) video.textTracks[0].mode = 'showing';
+      });
+      if (video.textTracks[0]) video.textTracks[0].mode = 'showing';
+    }
+
+    subSelect.onchange = () => {
+      applySubtitleTrack(subSelect.value);
+      showPlayerControls();
+    };
+
+    function getNextEpisodeInfo() {
+      if (!activePlayMeta || !activePlayMeta.seasons || !activePlayMeta.season || !activePlayMeta.episode) return null;
+      const seasons = activePlayMeta.seasons;
+      const curList = seasons[activePlayMeta.season] || [];
+      const curIdx = curList.findIndex((e) => Number(e.episode) === Number(activePlayMeta.episode));
+      if (curIdx >= 0 && curIdx + 1 < curList.length) {
+        return curList[curIdx + 1];
+      }
+      const seasonNums = Object.keys(seasons).map(Number).sort((a, b) => a - b);
+      const sPos = seasonNums.indexOf(Number(activePlayMeta.season));
+      if (sPos >= 0 && sPos + 1 < seasonNums.length) {
+        const nextSeasonEps = seasons[seasonNums[sPos + 1]] || [];
+        return nextSeasonEps[0] || null;
+      }
+      return null;
+    }
+
+    function updateNextEpisodeButton() {
+      const next = getNextEpisodeInfo();
+      if (next) {
+        btnNextEp.textContent = `⏭ Sig: T${next.season} Cap.${next.episode}`;
+        btnNextEp.style.display = 'inline-block';
+      } else {
+        btnNextEp.style.display = 'none';
+      }
+    }
+
+    btnNextEp.onclick = () => {
+      const next = getNextEpisodeInfo();
+      if (!next || !activePlayMeta) return;
+      playMedia(activePlayMeta.item, next.season, next.episode, next.title, 0);
+    };
+
+    video.addEventListener('ended', () => {
+      const next = getNextEpisodeInfo();
+      if (!next || !activePlayMeta) return;
+      clearTimeout(nextEpTimer);
+      playerStatus.textContent = `Siguiente capítulo: T${next.season} Cap.${next.episode} en 4s...`;
+      playerStatus.classList.add('visible');
+      const itemSnap = activePlayMeta.item;
+      nextEpTimer = setTimeout(() => {
+        if (overlay.classList.contains('active')) {
+          playMedia(itemSnap, next.season, next.episode, next.title, 0);
+        }
+      }, 4000);
+    });
+
+    async function loadSubtitlesForPlay(type, targetId, preferAutoOn = false) {
+      subSelect.innerHTML = '<option value="">💬 Subs: OFF</option>';
+      subSelect.style.display = 'none';
+      applySubtitleTrack('');
+      try {
+        const r = await fetch(`/api/subtitles/${type || 'movie'}/${encodeURIComponent(targetId)}`);
+        const d = await r.json();
+        const subs = d.subtitles || [];
+        if (!subs.length) return;
+        subs.forEach((s) => {
+          const opt = document.createElement('option');
+          opt.value = s.url;
+          opt.textContent = `💬 ${s.label}`;
+          subSelect.appendChild(opt);
+        });
+        subSelect.style.display = 'inline-block';
+        if (preferAutoOn && subs[0]) {
+          subSelect.value = subs[0].url;
+          applySubtitleTrack(subs[0].url);
+        }
+      } catch {}
+    }
 
     audioSelect.onchange = () => {
       const val = Number(audioSelect.value);
@@ -1338,10 +1444,11 @@
       playerStatus.classList.add('visible');
 
       const params = new URLSearchParams();
+      params.set('session', roomId);
       if (stream.fileIdx !== null && stream.fileIdx !== undefined) params.set('fileIdx', stream.fileIdx);
       if (seekSec > 0) params.set('seek', String(seekSec));
       if (audioIdx !== null) params.set('audioIdx', String(audioIdx));
-      const qs = params.toString() ? `?${params.toString()}` : '';
+      const qs = `?${params.toString()}`;
 
       try {
         const res = await fetch(`/api/prepare-stream/${encodeURIComponent(stream.infoHash)}${qs}`);
@@ -1420,14 +1527,32 @@
     }
 
     async function playMedia(item, season = null, episode = null, episodeTitle = '', resumeAt = 0, preverifiedStream = null) {
+      clearTimeout(nextEpTimer);
       const epSuffix = season && episode ? ` • T${season} Cap.${episode}` : '';
       playerTitle.textContent = `${item.titleEs || item.title}${epSuffix}`;
       sourceButtons.innerHTML = '';
       selectedAudioIdx = null;
       audioSelect.style.display = 'none';
       audioSelect.innerHTML = '';
-      activePlayMeta = { id: item.id, item, season, episode, episodeTitle };
+      subSelect.style.display = 'none';
+      subSelect.innerHTML = '<option value="">💬 Subs: OFF</option>';
+      applySubtitleTrack('');
+      activePlayMeta = { id: item.id, item, season, episode, episodeTitle, seasons: item._seasons || null };
+      updateNextEpisodeButton();
       pendingSeekTime = resumeAt || 0;
+
+      if (item.type === 'series' && !activePlayMeta.seasons) {
+        fetch(`/api/meta/series/${encodeURIComponent(item.id)}`)
+          .then((r) => r.json())
+          .then((d) => {
+            if (d.seasons && activePlayMeta && activePlayMeta.id === item.id) {
+              item._seasons = d.seasons;
+              activePlayMeta.seasons = d.seasons;
+              updateNextEpisodeButton();
+            }
+          })
+          .catch(() => {});
+      }
 
       video.pause();
       video.removeAttribute('src');
@@ -1437,6 +1562,10 @@
       overlay.classList.add('active');
       showPlayerControls();
 
+      const streamTargetId = item.type === 'series' && season && episode
+        ? `${item.id}:${season}:${episode}`
+        : item.id;
+
       if (preverifiedStream) {
         currentStreams = [preverifiedStream];
         currentStreamIdx = 0;
@@ -1444,13 +1573,10 @@
         btn.className = 'btn-source active';
         btn.textContent = `${preverifiedStream.isSpanish ? '🇪🇸 ' : ''}Fuente Verificada`;
         sourceButtons.appendChild(btn);
+        loadSubtitlesForPlay(item.type || 'movie', streamTargetId, !preverifiedStream.isSpanish);
         selectTorrentStream(preverifiedStream, pendingSeekTime);
         return;
       }
-
-      const streamTargetId = item.type === 'series' && season && episode
-        ? `${item.id}:${season}:${episode}`
-        : item.id;
 
       try {
         const res = await fetch(`/api/streams/${item.type || 'movie'}/${encodeURIComponent(streamTargetId)}`);
@@ -1480,6 +1606,7 @@
           sourceButtons.appendChild(btn);
         });
 
+        loadSubtitlesForPlay(item.type || 'movie', streamTargetId, !currentStreams[0].isSpanish);
         selectTorrentStream(currentStreams[0], pendingSeekTime);
       } catch {
         playerStatus.textContent = 'Error al consultar fuentes.';
@@ -1487,18 +1614,22 @@
     }
 
     function closePlayer() {
+      clearTimeout(nextEpTimer);
       destroyHls();
-      if (activePlayMeta && video.currentTime > 5) {
-        saveProgress(activePlayMeta, video.currentTime, video.duration);
+      const absCur = getAbsoluteTime();
+      if (activePlayMeta && absCur > 5) {
+        saveProgress(activePlayMeta, absCur, hlsTotalDuration || video.duration);
         renderContinueWatching();
       }
       activePlayMeta = null;
+      btnNextEp.style.display = 'none';
+      applySubtitleTrack('');
       video.pause();
       video.removeAttribute('src');
       video.load();
       playerStatus.classList.remove('visible');
       overlay.classList.remove('active');
-      fetch('/api/stop-torrent', { method: 'POST' }).catch(() => {});
+      fetch(`/api/stop-torrent?session=${encodeURIComponent(roomId)}`, { method: 'POST' }).catch(() => {});
     }
 
     function buildCategoryRow(label, onNearEnd = null, extraBtn = null) {
