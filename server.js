@@ -1319,13 +1319,15 @@ app.get('/api/search', async (req, res) => {
 
 wss.on('connection', (ws, req) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
-  const roomId = url.searchParams.get('room');
+  const roomId = (url.searchParams.get('room') || '').trim().toUpperCase();
   const role = url.searchParams.get('role');
 
   if (!roomId || (role !== 'tv' && role !== 'remote')) {
     ws.close(1008, 'Missing room or invalid role');
     return;
   }
+  ws.isAlive = true;
+  ws.on('pong', () => { ws.isAlive = true; });
 
   if (!rooms.has(roomId)) {
     rooms.set(roomId, { tv: null, remotes: new Set() });
@@ -1380,6 +1382,15 @@ function broadcastToRemotes(room, payload) {
     }
   }
 }
+
+// Keep WebSocket alive across Render/Cloudflare idle timeouts (25s heartbeat)
+setInterval(() => {
+  wss.clients.forEach((ws) => {
+    if (ws.isAlive === false) return ws.terminate();
+    ws.isAlive = false;
+    try { ws.ping(); } catch {}
+  });
+}, 25000);
 
 server.listen(PORT, () => {
   console.log(`Butaca 7 Server running at http://localhost:${PORT}`);

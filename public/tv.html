@@ -423,6 +423,14 @@
       height: 100%;
       object-fit: contain;
       background: #000;
+      margin: auto;
+    }
+    video#video-player.fit-underscan {
+      width: 94%;
+      height: 94%;
+    }
+    video#video-player.fit-cover {
+      object-fit: cover;
     }
     .player-status {
       position: absolute;
@@ -563,6 +571,7 @@
       <div class="player-controls">
         <div id="source-buttons" style="display:flex;gap:8px;flex-wrap:wrap;"></div>
         <select id="audio-track-select" class="season-select" style="display:none;margin-bottom:0;max-width:220px;" title="Cambiar pista de audio"></select>
+        <button class="btn-source" id="btn-video-fit" title="Ajustar zoom de pantalla">🖼 Normal</button>
         <button class="btn-source" id="btn-player-qr" title="Mostrar QR del mando">📱 Mando</button>
         <button class="btn-close" id="btn-close">✕ Cerrar</button>
       </div>
@@ -603,7 +612,7 @@
       localStorage.setItem('butaca7_room', roomId);
       document.getElementById('room-code').textContent = roomId;
       setupQR();
-      if (ws) { try { ws.close(); } catch {} }
+      connectWS();
     };
 
     async function setupQR() {
@@ -656,9 +665,29 @@
         }
       } else {
         checkServerUpdate();
+        if (!ws || ws.readyState !== 1) connectWS();
       }
     });
     setInterval(checkServerUpdate, 5 * 60 * 1000);
+
+    const FIT_MODES = [
+      { id: 'contain', label: '🖼 Normal', cls: '' },
+      { id: 'underscan', label: '🖼 Sin bordes (-6%)', cls: 'fit-underscan' },
+      { id: 'cover', label: '🖼 Llenar', cls: 'fit-cover' },
+    ];
+    let currentFitIdx = Number(localStorage.getItem('butaca7_video_fit_idx') || 0) % FIT_MODES.length;
+    function applyVideoFit() {
+      const m = FIT_MODES[currentFitIdx] || FIT_MODES[0];
+      video.classList.remove('fit-underscan', 'fit-cover');
+      if (m.cls) video.classList.add(m.cls);
+      document.getElementById('btn-video-fit').textContent = m.label;
+    }
+    document.getElementById('btn-video-fit').onclick = () => {
+      currentFitIdx = (currentFitIdx + 1) % FIT_MODES.length;
+      localStorage.setItem('butaca7_video_fit_idx', String(currentFitIdx));
+      applyVideoFit();
+      showPlayerControls();
+    };
 
     const debridModal = document.getElementById('debrid-modal');
     document.getElementById('btn-debrid-cfg').onclick = () => debridModal.classList.add('active');
@@ -675,6 +704,7 @@
     };
 
     const video = document.getElementById('video-player');
+    applyVideoFit();
     const playerStatus = document.getElementById('player-status');
     const overlay = document.getElementById('player-overlay');
     const playerHeader = overlay.querySelector('.player-header');
@@ -845,10 +875,17 @@
       scheduleHideCursor();
     }
 
-    let ws;
+    let ws = null;
+    let wsReconnectTimer = null;
     function connectWS() {
+      clearTimeout(wsReconnectTimer);
+      if (ws) {
+        ws.onclose = null;
+        try { ws.close(); } catch {}
+        ws = null;
+      }
       const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      ws = new WebSocket(`${proto}//${location.host}/ws?room=${roomId}&role=tv`);
+      ws = new WebSocket(`${proto}//${location.host}/ws?room=${encodeURIComponent(roomId)}&role=tv`);
 
       ws.onmessage = (event) => {
         const msg = JSON.parse(event.data);
@@ -897,7 +934,7 @@
         }
       };
 
-      ws.onclose = () => setTimeout(connectWS, 2000);
+      ws.onclose = () => { wsReconnectTimer = setTimeout(connectWS, 2000); };
     }
 
     function getTargetCarouselForRemote() {
