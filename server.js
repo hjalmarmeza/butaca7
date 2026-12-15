@@ -276,6 +276,10 @@ const CURATED_ANIME = [
   { id: 'tt13706018', titleEs: 'Spy x Family' },
 ];
 
+for (const list of [CURATED_CHRISTIAN, CURATED_NOVELAS, CURATED_RETRO_MOVIES, CURATED_RETRO_SERIES, CURATED_ANIME]) {
+  for (const item of list) titleEsCache.set(item.id, item.titleEs);
+}
+
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -346,35 +350,88 @@ function mapCinemetaItem(m, categoryLabel, forcedTitleEs = '') {
   };
 }
 
-async function translateBatchToSpanish(texts) {
-  if (!texts.length) return [];
+function capitalizeTitleEs(str, orig) {
+  const s = (str || '').trim();
+  if (!s) return orig || '';
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+async function translateChunkToSpanish(texts) {
+  if (!texts.length) return { ok: true, lines: [] };
   try {
-    const q = texts.join('\n');
     const r = await fetch(
-      `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=es&dt=t&q=${encodeURIComponent(q)}`
+      'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=es&dt=t',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: 'q=' + encodeURIComponent(texts.join('\n')),
+      }
     );
-    if (!r.ok) return texts;
+    if (!r.ok) return { ok: false, lines: texts };
     const data = await r.json();
     const joined = (data[0] || []).map((chunk) => chunk[0]).join('');
     const lines = joined.split('\n');
-    return lines.length === texts.length ? lines.map((s) => s.trim()) : texts;
+    if (lines.length === texts.length) {
+      return { ok: true, lines: lines.map((s, idx) => capitalizeTitleEs(s, texts[idx])) };
+    }
+    return { ok: false, lines: texts };
   } catch {
-    return texts;
+    return { ok: false, lines: texts };
   }
 }
 
+async function translateBatchToSpanish(texts) {
+  if (!texts.length) return { ok: false, lines: [] };
+  const CHUNK_SIZE = 15;
+  const chunks = [];
+  for (let i = 0; i < texts.length; i += CHUNK_SIZE) {
+    chunks.push(texts.slice(i, i + CHUNK_SIZE));
+  }
+  const results = await Promise.all(
+    chunks.map(async (chunk) => {
+      const res = await translateChunkToSpanish(chunk);
+      if (res.ok) return res;
+      if (chunk.length > 3) {
+        const subChunks = [];
+        for (let j = 0; j < chunk.length; j += 5) subChunks.push(chunk.slice(j, j + 5));
+        const subRes = await Promise.all(subChunks.map((sc) => translateChunkToSpanish(sc)));
+        if (subRes.every((x) => x.ok)) {
+          return { ok: true, lines: subRes.flatMap((x) => x.lines) };
+        }
+      }
+      return res;
+    })
+  );
+  return {
+    ok: results.some((r) => r.ok),
+    lines: results.flatMap((r) => r.lines),
+    chunkOkFlags: results.flatMap((r) => r.lines.map(() => r.ok)),
+  };
+}
+
 async function enrichWithSpanishTitles(items) {
-  const missing = items.filter((item) => !titleEsCache.has(item.id) && item.titleEs === item.title);
+  items.forEach((item) => {
+    if (titleEsCache.has(item.id)) item.titleEs = titleEsCache.get(item.id);
+  });
+  const missing = items.filter((item) => !titleEsCache.has(item.id) && item.titleEs === item.title && item.title);
   if (missing.length > 0) {
-    const translated = await translateBatchToSpanish(missing.map((m) => m.title));
+    const res = await translateBatchToSpanish(missing.map((m) => m.title));
     missing.forEach((m, idx) => {
-      const es = translated[idx] || m.title;
-      titleEsCache.set(m.id, es);
-      m.titleEs = es;
+      if (res.chunkOkFlags && res.chunkOkFlags[idx]) {
+        const es = res.lines[idx] || m.title;
+        titleEsCache.set(m.id, es);
+        m.titleEs = es;
+      }
     });
-  } else {
-    items.forEach((item) => {
-      if (titleEsCache.has(item.id)) item.titleEs = titleEsCache.get(item.id);
+  }
+  const topOverviews = items.slice(0, 6).filter((m) => m.overview && m.overview !== 'Sin descripción disponible.' && !m._ovTranslated);
+  if (topOverviews.length > 0) {
+    const ovRes = await translateBatchToSpanish(topOverviews.map((m) => m.overview.replace(/\s+/g, ' ').trim()));
+    topOverviews.forEach((m, idx) => {
+      if (ovRes.chunkOkFlags && ovRes.chunkOkFlags[idx] && ovRes.lines[idx]) {
+        m.overview = ovRes.lines[idx];
+        m._ovTranslated = true;
+      }
     });
   }
   return items;
