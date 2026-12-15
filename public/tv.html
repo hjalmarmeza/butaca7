@@ -505,12 +505,15 @@
       position: fixed;
       inset: 0;
       z-index: 99999;
-      background: radial-gradient(ellipse 70% 55% at 50% 28%, rgba(229,9,20,0.18) 0%, rgba(12,14,22,0.96) 55%, #050609 100%);
+      background-color: #050609;
+      background-image: radial-gradient(ellipse 70% 55% at 50% 28%, rgba(229,9,20,0.22) 0%, #0b0d14 55%, #050609 100%);
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      transition: opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.65s;
+      opacity: 1;
+      visibility: visible;
+      transition: opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.55s;
       pointer-events: none;
     }
     #intro-splash.done {
@@ -771,10 +774,8 @@
       if (location.search.includes('no_splash=1')) {
         if (splash) splash.classList.add('done');
         focusInitialHero();
-      } else if (location.search.includes('from_tv=1')) {
-        playIntroSplash(1400, true);
       } else {
-        playIntroSplash(4000, true);
+        playIntroSplash(3800, true);
       }
 
       let hiddenAt = 0;
@@ -782,7 +783,8 @@
         if (document.hidden) {
           hiddenAt = Date.now();
           coverWithSplashInstant();
-        } else if (hiddenAt && Date.now() - hiddenAt >= 400) {
+          window.scrollTo(0, 0);
+        } else if (hiddenAt && Date.now() - hiddenAt >= 350) {
           hiddenAt = 0;
           resetToEntrance();
         } else {
@@ -863,7 +865,7 @@
         const info = await r.json();
         if (info.bootId && initialBootId && info.bootId !== initialBootId) {
           if (!overlay.classList.contains('active') || video.paused) {
-            location.reload();
+            location.replace(location.pathname);
           }
         }
       } catch {}
