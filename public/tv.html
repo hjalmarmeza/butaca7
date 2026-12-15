@@ -712,25 +712,72 @@
   </div>
 
   <script>
-    function focusInitialHero() {
+    function focusInitialHero(force = false) {
       const heroPlay = document.getElementById('hero-play');
       const splash = document.getElementById('intro-splash');
       if (heroPlay && (!splash || splash.classList.contains('done'))) {
-        if (!document.activeElement || document.activeElement === document.body) {
+        if (force || !document.activeElement || document.activeElement === document.body) {
           heroPlay.focus({ preventScroll: true });
         }
       }
     }
 
-    (function initSplash() {
+    let splashTimer = null;
+    function playIntroSplash(durationMs = 1900, forceFocusHero = false) {
       const splash = document.getElementById('intro-splash');
-      if (!splash) { focusInitialHero(); return; }
-      if (location.search.includes('no_splash=1')) { splash.remove(); focusInitialHero(); return; }
-      setTimeout(() => {
+      if (!splash) { focusInitialHero(forceFocusHero); return; }
+      clearTimeout(splashTimer);
+      const lockup = splash.querySelector('.splash-lockup');
+      const beam = splash.querySelector('.splash-beam');
+      if (lockup) { lockup.style.animation = 'none'; void lockup.offsetHeight; lockup.style.animation = ''; }
+      if (beam) { beam.style.animation = 'none'; void beam.offsetHeight; beam.style.animation = ''; }
+      splash.classList.remove('done');
+      splashTimer = setTimeout(() => {
         splash.classList.add('done');
+        focusInitialHero(forceFocusHero);
+      }, durationMs);
+    }
+
+    function resetToEntrance() {
+      try { if (typeof overlay !== 'undefined' && overlay.classList.contains('active')) closePlayer(); } catch {}
+      try { if (typeof detailModal !== 'undefined' && detailModal.classList.contains('active')) closeDetail(); } catch {}
+      try { if (typeof qrModal !== 'undefined' && qrModal.classList.contains('active')) closeQrModal(); } catch {}
+      try { if (typeof debridModal !== 'undefined') debridModal.classList.remove('active'); } catch {}
+      const sInput = document.getElementById('tv-search-input');
+      if (sInput) {
+        sInput.value = '';
+        sInput.readOnly = true;
+        sInput.blur();
+      }
+      const sr = document.getElementById('search-results-row');
+      if (sr) sr.remove();
+      window.scrollTo(0, 0);
+      playIntroSplash(1900, true);
+    }
+
+    (function initSplashLifecycle() {
+      const splash = document.getElementById('intro-splash');
+      if (location.search.includes('no_splash=1')) {
+        if (splash) splash.classList.add('done');
         focusInitialHero();
-        setTimeout(() => { try { splash.remove(); } catch {} }, 700);
-      }, 1900);
+      } else {
+        playIntroSplash(1900);
+      }
+
+      let hiddenAt = 0;
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+          hiddenAt = Date.now();
+        } else if (hiddenAt && Date.now() - hiddenAt >= 600) {
+          hiddenAt = 0;
+          resetToEntrance();
+        } else {
+          hiddenAt = 0;
+        }
+      });
+      window.addEventListener('pageshow', (e) => {
+        if (e.persisted) resetToEntrance();
+      });
     })();
 
     let roomId = localStorage.getItem('butaca7_room') || Math.random().toString(36).substring(2, 8).toUpperCase();
