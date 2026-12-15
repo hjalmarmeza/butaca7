@@ -453,14 +453,54 @@
       isDragging = false;
     });
 
+    function getRemoteEsMap() {
+      try { return JSON.parse(localStorage.getItem('butaca7_es_titles') || '{}'); } catch { return {}; }
+    }
+    async function translateRemoteItems(items) {
+      const cache = getRemoteEsMap();
+      const missing = [];
+      items.forEach((it) => {
+        if (!it || !it.id) return;
+        if (it.titleEs && it.titleEs !== it.title) cache[it.id] = it.titleEs;
+        else if (cache[it.id]) it.titleEs = cache[it.id];
+        else if (it.title) missing.push(it);
+      });
+      if (missing.length > 0) {
+        try {
+          const r = await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=es&dt=t', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: 'q=' + encodeURIComponent(missing.slice(0, 20).map((m) => m.title).join('\n')),
+          });
+          if (r.ok) {
+            const d = await r.json();
+            const lines = (d[0] || []).map((c) => c[0]).join('').split('\n');
+            if (lines.length === Math.min(20, missing.length)) {
+              lines.forEach((s, idx) => {
+                const t = (s || '').trim();
+                if (t) {
+                  const cap = t.charAt(0).toUpperCase() + t.slice(1);
+                  missing[idx].titleEs = cap;
+                  cache[missing[idx].id] = cap;
+                }
+              });
+              try { localStorage.setItem('butaca7_es_titles', JSON.stringify(cache)); } catch {}
+            }
+          }
+        } catch {}
+      }
+      return items;
+    }
+
     async function loadMovies(query = '') {
       const url = query ? `/api/search?q=${encodeURIComponent(query)}` : '/api/catalog';
       const res = await fetch(url);
       const data = await res.json();
+      const items = await translateRemoteItems(data.items || []);
       const list = document.getElementById('movie-list');
       list.innerHTML = '';
 
-      (data.items || []).forEach((item) => {
+      items.forEach((item) => {
         const row = document.createElement('div');
         row.className = 'movie-item';
         row.innerHTML = `

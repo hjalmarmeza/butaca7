@@ -1772,7 +1772,27 @@
         item.titleEs && item.titleEs !== item.title ? `Título original: ${item.title}` : '';
 
       const overviewEl = document.getElementById('detail-overview');
-      overviewEl.textContent = item.overview;
+      overviewEl.textContent = item.overview || 'Sin descripción disponible.';
+      if (item.overview && item.overview !== 'Sin descripción disponible.' && !item._ovEs) {
+        clientTranslateTexts([item.overview.replace(/\s+/g, ' ').trim()]).then((tr) => {
+          if (tr && tr[0]) {
+            item.overview = tr[0];
+            item._ovEs = true;
+            if (currentDetailItem && currentDetailItem.id === item.id) {
+              overviewEl.textContent = item.overview;
+            }
+          }
+        });
+      }
+      if (!item.titleEs || item.titleEs === item.title) {
+        clientTranslateItems([item]).then(() => {
+          if (currentDetailItem && currentDetailItem.id === item.id && item.titleEs) {
+            document.getElementById('detail-title').textContent = item.titleEs;
+            document.getElementById('detail-orig').textContent =
+              item.titleEs !== item.title ? `Título original: ${item.title}` : '';
+          }
+        });
+      }
 
       const tags = document.getElementById('detail-tags');
       tags.innerHTML = `
@@ -1970,9 +1990,10 @@
         audioSelect.style.display = 'none';
         audioSelect.innerHTML = '';
       }
+      const noEspNotice = stream && !stream.isSpanish ? 'Sin audio español en esta fuente — ' : '';
       playerStatus.textContent = seekSec > 0
         ? `Saltando a ${formatTime(seekSec)}...`
-        : 'Preparando video en alta velocidad...';
+        : `${noEspNotice}preparando video en alta velocidad...`;
       playerStatus.classList.add('visible');
 
       const params = new URLSearchParams();
@@ -2145,12 +2166,27 @@
         }
         currentStreamIdx = initialIdx;
 
+        const hasAnySpanish = currentStreams.some((s) => s.isSpanish);
+        if (!hasAnySpanish) {
+          playerStatus.textContent = 'Sin fuentes con audio español — reproduciendo idioma disponible + subtítulos ES...';
+        }
+
+        const detectLangTag = (s) => {
+          if (s.isSpanish) return '🇪🇸';
+          const lbl = String(s.label || '');
+          if (/\b(ita|italian)\b|corazzata|per sempre/i.test(lbl)) return '🇮🇹';
+          if (/\b(rus|russian)\b/i.test(lbl)) return '🇷🇺';
+          if (/\b(jap|jpn|vo)\b/i.test(lbl)) return '🇯🇵';
+          if (/\b(eng|english|dubbed)\b/i.test(lbl)) return '🇬🇧';
+          return '🌐';
+        };
+
         currentStreams.forEach((s, index) => {
           const btn = document.createElement('button');
           btn.className = `btn-source${index === currentStreamIdx ? ' active' : ''}`;
-          const tag = s.isSpanish ? '🇪🇸 ' : '';
+          const tag = detectLangTag(s);
           const fmt = s.isMp4 ? 'MP4' : 'MKV';
-          btn.textContent = `${tag}Fuente ${index + 1} (${fmt})`;
+          btn.textContent = `${tag} Fuente ${index + 1} (${fmt})`;
           btn.title = s.label;
           btn.onclick = () => {
             currentStreamIdx = index;
@@ -2248,7 +2284,11 @@
       const { row, carousel } = buildCategoryRow('Continuar viendo');
       row.id = 'continue-row';
 
+      const esCache = typeof getClientEsMap === 'function' ? getClientEsMap() : {};
       entries.forEach((entry) => {
+        if (entry.item && (!entry.item.titleEs || entry.item.titleEs === entry.item.title) && esCache[entry.item.id]) {
+          entry.item.titleEs = esCache[entry.item.id];
+        }
         const card = createCard(entry.item);
         const rmBtn = document.createElement('button');
         rmBtn.className = 'card-remove-btn';
