@@ -139,7 +139,9 @@
       font-weight: 700;
       display: flex;
       align-items: center;
-      justify-content: space-between;
+      justify-content: flex-start;
+      gap: 18px;
+      flex-wrap: wrap;
     }
     .category-title-left {
       display: flex;
@@ -579,7 +581,7 @@
   <header class="topbar">
     <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
       <div class="brand">BUTACA<span>7</span></div>
-      <input id="tv-search-input" type="search" placeholder="🔍 Buscar película, serie o anime..." style="background:rgba(18,21,30,0.92);color:#fff;border:1px solid rgba(255,255,255,0.18);padding:8px 14px;border-radius:10px;font-size:14px;width:270px;outline:none;" />
+      <input id="tv-search-input" type="search" readonly placeholder="🔍 Buscar película, serie o anime... (pulsa OK)" style="background:rgba(18,21,30,0.92);color:#fff;border:1px solid rgba(255,255,255,0.18);padding:8px 14px;border-radius:10px;font-size:14px;width:290px;outline:none;cursor:pointer;" />
       <button id="toggle-hide-unavail" style="background:rgba(255,255,255,0.1);color:#e2e8f0;border:1px solid rgba(255,255,255,0.15);padding:7px 14px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;">Ocultar sin fuentes: NO</button>
       <button id="btn-debrid-cfg" style="background:rgba(255,255,255,0.1);color:#e2e8f0;border:1px solid rgba(255,255,255,0.15);padding:7px 14px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;">⚙ Debrid</button>
       <button id="btn-show-qr" style="background:rgba(255,255,255,0.1);color:#e2e8f0;border:1px solid rgba(255,255,255,0.15);padding:7px 14px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;">📱 Mando QR</button>
@@ -710,12 +712,23 @@
   </div>
 
   <script>
+    function focusInitialHero() {
+      const heroPlay = document.getElementById('hero-play');
+      const splash = document.getElementById('intro-splash');
+      if (heroPlay && (!splash || splash.classList.contains('done'))) {
+        if (!document.activeElement || document.activeElement === document.body) {
+          heroPlay.focus({ preventScroll: true });
+        }
+      }
+    }
+
     (function initSplash() {
       const splash = document.getElementById('intro-splash');
-      if (!splash) return;
-      if (location.search.includes('no_splash=1')) { splash.remove(); return; }
+      if (!splash) { focusInitialHero(); return; }
+      if (location.search.includes('no_splash=1')) { splash.remove(); focusInitialHero(); return; }
       setTimeout(() => {
         splash.classList.add('done');
+        focusInitialHero();
         setTimeout(() => { try { splash.remove(); } catch {} }, 700);
       }, 1900);
     })();
@@ -1290,7 +1303,7 @@
     }
 
     function findSpatialNext(dir, scopeEl = document) {
-      const selector = 'button:not([disabled]), select:not([disabled]), input:not([disabled]), .card[tabindex], .episode-item[tabindex]';
+      const selector = 'button:not([disabled]):not(.carousel-arrow):not(.card-remove-btn), select:not([disabled]), input:not([disabled]), .card[tabindex], .episode-item[tabindex]';
       const candidates = [...scopeEl.querySelectorAll(selector)].filter((el) => {
         if (el.offsetParent === null && getComputedStyle(el).position !== 'fixed') return false;
         const r = el.getBoundingClientRect();
@@ -1298,7 +1311,11 @@
       });
       if (!candidates.length) return null;
       const cur = document.activeElement;
-      if (!cur || !candidates.includes(cur)) return candidates[0];
+      if (!cur || !candidates.includes(cur)) {
+        const heroPlay = document.getElementById('hero-play');
+        if (scopeEl === document && heroPlay && candidates.includes(heroPlay)) return heroPlay;
+        return candidates[0];
+      }
       const cr = cur.getBoundingClientRect();
       const cx = cr.left + cr.width / 2;
       const cy = cr.top + cr.height / 2;
@@ -1323,15 +1340,47 @@
       return best;
     }
 
+    function activateSearchEditing(inputEl) {
+      inputEl.blur();
+      inputEl.readOnly = false;
+      inputEl.focus({ preventScroll: true });
+      try { inputEl.setSelectionRange(inputEl.value.length, inputEl.value.length); } catch {}
+    }
+
+    const tvSearchEl = document.getElementById('tv-search-input');
+    tvSearchEl.addEventListener('click', () => {
+      if (tvSearchEl.readOnly) activateSearchEditing(tvSearchEl);
+    });
+    tvSearchEl.addEventListener('blur', () => {
+      tvSearchEl.readOnly = true;
+    });
+
     window.addEventListener('keydown', (e) => {
       const activeEl = document.activeElement;
       const tag = activeEl?.tagName;
-      if ((tag === 'INPUT' && activeEl.type !== 'range') || tag === 'TEXTAREA') {
-        if (e.key === 'ArrowDown' || e.key === 'Escape' || e.keyCode === 10009) {
-          activeEl.blur();
-          const first = findSpatialNext('ArrowDown');
-          if (first) first.focus();
+      if (tag === 'INPUT' && activeEl.type !== 'range' && !activeEl.readOnly) {
+        if (e.key === 'ArrowDown' || e.key === 'Escape' || e.keyCode === 10009 || e.key === 'Enter') {
+          e.preventDefault();
+          activeEl.readOnly = true;
+          if (e.key === 'ArrowDown') {
+            const firstRowCard = document.querySelector('#search-results-row .card, .category-row .card');
+            const heroPlay = document.getElementById('hero-play');
+            const target = firstRowCard || heroPlay || findSpatialNext('ArrowDown');
+            if (target) { target.focus({ preventScroll: true }); target.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+          } else if (e.key === 'Escape' || e.keyCode === 10009) {
+            const heroPlay = document.getElementById('hero-play');
+            if (heroPlay) heroPlay.focus({ preventScroll: true });
+          }
         }
+        return;
+      }
+      if (tag === 'TEXTAREA') {
+        if (e.key === 'Escape' || e.keyCode === 10009) activeEl.blur();
+        return;
+      }
+      if (activeEl === tvSearchEl && tvSearchEl.readOnly && e.key === 'Enter') {
+        e.preventDefault();
+        activateSearchEditing(tvSearchEl);
         return;
       }
 
@@ -1415,6 +1464,18 @@
       }
 
       if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        const actionsBar = activeEl?.closest?.('.row-actions');
+        if (actionsBar) {
+          const btns = [...actionsBar.querySelectorAll('button:not([disabled])')].filter((b) => b.offsetParent !== null);
+          const idx = btns.indexOf(activeEl);
+          const nextIdx = e.key === 'ArrowRight' ? idx + 1 : idx - 1;
+          if (nextIdx >= 0 && nextIdx < btns.length) {
+            e.preventDefault();
+            btns[nextIdx].focus({ preventScroll: true });
+            btns[nextIdx].scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+            return;
+          }
+        }
         if (activeEl?.classList?.contains('card')) {
           const carousel = activeEl.closest('.carousel');
           const cards = [...carousel.querySelectorAll('.card')].filter((c) => c.style.display !== 'none');
@@ -1433,12 +1494,77 @@
         const n = findSpatialNext(e.key, document);
         if (n) { n.focus({ preventScroll: true }); n.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' }); }
       } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        if (e.key === 'ArrowDown' && activeEl?.closest?.('.hero-actions')) {
+          const firstRow = document.querySelector('.category-row');
+          const firstCard = firstRow ? [...firstRow.querySelectorAll('.card')].find((c) => c.style.display !== 'none') : null;
+          if (firstCard) {
+            e.preventDefault();
+            firstCard.focus({ preventScroll: true });
+            firstCard.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'center' });
+            return;
+          }
+        }
+        const actionsBar = activeEl?.closest?.('.row-actions');
+        if (actionsBar) {
+          const curRow = actionsBar.closest('.category-row');
+          const rows = [...document.querySelectorAll('.category-row')];
+          const rowIdx = rows.indexOf(curRow);
+          if (e.key === 'ArrowDown') {
+            const firstCard = curRow ? [...curRow.querySelectorAll('.card')].find((c) => c.style.display !== 'none') : null;
+            if (firstCard) {
+              e.preventDefault();
+              firstCard.focus({ preventScroll: true });
+              firstCard.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'center' });
+              return;
+            }
+          } else if (e.key === 'ArrowUp') {
+            if (rowIdx > 0) {
+              const prevCard = [...rows[rowIdx - 1].querySelectorAll('.card')].find((c) => c.style.display !== 'none');
+              if (prevCard) {
+                e.preventDefault();
+                prevCard.focus({ preventScroll: true });
+                prevCard.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'center' });
+                return;
+              }
+            } else {
+              const heroPlay = document.getElementById('hero-play');
+              if (heroPlay) {
+                e.preventDefault();
+                heroPlay.focus({ preventScroll: true });
+                heroPlay.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                return;
+              }
+            }
+          }
+        }
         const curRow = activeEl?.closest?.('.category-row');
         if (curRow && activeEl?.classList?.contains('card')) {
+          const curCarousel = activeEl.closest('.carousel');
+          if (curCarousel?.classList?.contains('expanded')) {
+            const inRowNext = findSpatialNext(e.key, curRow);
+            if (inRowNext) {
+              e.preventDefault();
+              inRowNext.focus({ preventScroll: true });
+              inRowNext.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+              return;
+            }
+          }
+          const cards = [...curRow.querySelectorAll('.card')].filter((c) => c.style.display !== 'none');
+          const cardIdx = cards.indexOf(activeEl);
+          if (e.key === 'ArrowUp' && cardIdx === 0) {
+            const expandBtn = curRow.querySelector('.btn-expand');
+            if (expandBtn) {
+              e.preventDefault();
+              expandBtn.focus({ preventScroll: true });
+              expandBtn.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+              return;
+            }
+          }
           const rows = [...document.querySelectorAll('.category-row')];
           const idx = rows.indexOf(curRow);
           if (e.key === 'ArrowDown' && idx + 1 < rows.length) {
-            const targetCard = [...rows[idx + 1].querySelectorAll('.card')].find((c) => c.style.display !== 'none');
+            const nextCards = [...rows[idx + 1].querySelectorAll('.card')].filter((c) => c.style.display !== 'none');
+            const targetCard = nextCards[Math.min(cardIdx, Math.max(0, nextCards.length - 1))];
             if (targetCard) {
               e.preventDefault();
               targetCard.focus({ preventScroll: true });
@@ -1446,7 +1572,8 @@
               return;
             }
           } else if (e.key === 'ArrowUp' && idx > 0) {
-            const targetCard = [...rows[idx - 1].querySelectorAll('.card')].find((c) => c.style.display !== 'none');
+            const prevCards = [...rows[idx - 1].querySelectorAll('.card')].filter((c) => c.style.display !== 'none');
+            const targetCard = prevCards[Math.min(cardIdx, Math.max(0, prevCards.length - 1))];
             if (targetCard) {
               e.preventDefault();
               targetCard.focus({ preventScroll: true });
@@ -1966,9 +2093,9 @@
           </div>
         </h2>
         <div class="carousel-shell">
-          <button class="carousel-arrow left" aria-label="Anterior">‹</button>
+          <button class="carousel-arrow left" tabindex="-1" aria-label="Anterior">‹</button>
           <div class="carousel"></div>
-          <button class="carousel-arrow right" aria-label="Siguiente">›</button>
+          <button class="carousel-arrow right" tabindex="-1" aria-label="Siguiente">›</button>
         </div>
       `;
       const actions = row.querySelector('.row-actions');
@@ -2014,6 +2141,7 @@
         const card = createCard(entry.item);
         const rmBtn = document.createElement('button');
         rmBtn.className = 'card-remove-btn';
+        rmBtn.tabIndex = -1;
         rmBtn.textContent = '✕ Quitar';
         rmBtn.title = 'Retirar de Continuar viendo';
         rmBtn.onclick = (ev) => {
@@ -2206,6 +2334,7 @@
             document.getElementById('hero-overview').textContent = hero.overview;
             document.getElementById('hero-play').onclick = () => playMedia(hero);
             document.getElementById('hero-info').onclick = () => openDetail(hero);
+            focusInitialHero();
           }
 
           const uniqueItems = cat.items.filter((item) => {
