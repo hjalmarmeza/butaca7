@@ -80,17 +80,33 @@
       padding: 48px;
       background-size: cover;
       background-position: center;
+      overflow: hidden;
+    }
+    .hero-bg {
+      position: absolute;
+      inset: 0;
+      background-size: cover;
+      background-position: center;
+      transition: opacity 0.55s ease, transform 6s ease-out;
+      z-index: 0;
     }
     .hero::after {
       content: "";
       position: absolute;
       inset: 0;
-      background: linear-gradient(0deg, var(--bg) 5%, rgba(8,9,13,0.5) 55%, rgba(8,9,13,0.2) 100%);
+      z-index: 1;
+      background: linear-gradient(0deg, var(--bg) 5%, rgba(8,9,13,0.52) 55%, rgba(8,9,13,0.22) 100%),
+                  linear-gradient(90deg, rgba(8,9,13,0.82) 0%, rgba(8,9,13,0.25) 55%, rgba(8,9,13,0.08) 100%);
     }
     .hero-content {
       position: relative;
       z-index: 2;
-      max-width: 660px;
+      max-width: 680px;
+      transition: opacity 0.35s ease, transform 0.35s ease;
+    }
+    .hero-content.fading {
+      opacity: 0;
+      transform: translateY(6px);
     }
     .hero-badge {
       display: inline-block;
@@ -103,9 +119,63 @@
       margin-bottom: 12px;
       text-transform: uppercase;
     }
+    .hero-meta-line {
+      display: inline-block;
+      margin-left: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      color: rgba(245,247,250,0.78);
+    }
     .hero h1 { font-size: 46px; margin-bottom: 10px; }
-    .hero p { color: var(--muted); font-size: 16px; line-height: 1.5; margin-bottom: 20px; }
-    .hero-actions { display: flex; gap: 12px; }
+    .hero p {
+      color: var(--muted);
+      font-size: 16px;
+      line-height: 1.5;
+      margin-bottom: 20px;
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .hero-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+    .hero-nav-btn {
+      background: rgba(255,255,255,0.12);
+      color: #fff;
+      border: 1px solid rgba(255,255,255,0.22);
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      font-size: 22px;
+      line-height: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .hero-nav-btn:hover, .hero-nav-btn:focus { background: var(--accent); border-color: var(--accent); }
+    .hero-dots {
+      position: absolute;
+      right: 48px;
+      bottom: 24px;
+      z-index: 3;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .hero-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.3);
+      border: none;
+      padding: 0;
+      cursor: pointer;
+      transition: width 0.25s ease, background 0.25s ease;
+    }
+    .hero-dot.active {
+      width: 28px;
+      background: #fff;
+    }
     .btn-play {
       background: #fff;
       color: #000;
@@ -563,9 +633,10 @@
       .hero {
         height: auto;
         min-height: 44vh;
-        padding: 24px 16px;
+        padding: 24px 16px 46px;
       }
       .hero h1 { font-size: 28px; }
+      .hero-dots { right: 16px; bottom: 14px; }
       .categories-wrap { padding: 12px 16px 48px; }
       .mobile-remote-btn { display: inline-block; }
     }
@@ -608,15 +679,19 @@
   </div>
 
   <section class="hero" id="hero">
-    <div class="hero-content">
-      <span class="hero-badge">Destacado</span>
+    <div class="hero-bg" id="hero-bg"></div>
+    <div class="hero-content" id="hero-content">
+      <div><span class="hero-badge">Destacado</span><span class="hero-meta-line" id="hero-meta-line"></span></div>
       <h1 id="hero-title">Cargando catálogo...</h1>
       <p id="hero-overview"></p>
       <div class="hero-actions">
+        <button class="hero-nav-btn" id="hero-prev" title="Destacado anterior" aria-label="Destacado anterior">‹</button>
         <button class="btn-play" id="hero-play">▶ Reproducir</button>
         <button class="btn-info" id="hero-info">ℹ Sinopsis y reparto</button>
+        <button class="hero-nav-btn" id="hero-next" title="Siguiente destacado" aria-label="Siguiente destacado">›</button>
       </div>
     </div>
+    <div class="hero-dots" id="hero-dots"></div>
   </section>
 
   <main class="categories-wrap" id="categories-wrap">
@@ -2342,13 +2417,66 @@
       }
     }
 
+    let heroSlides = [];
+    let heroIdx = 0;
+    let heroAutoTimer = null;
+
+    function renderHeroSlide(idx, animate = true) {
+      if (!heroSlides.length) return;
+      heroIdx = ((idx % heroSlides.length) + heroSlides.length) % heroSlides.length;
+      const hero = heroSlides[heroIdx];
+      const bgEl = document.getElementById('hero-bg');
+      const contentEl = document.getElementById('hero-content');
+      const applyContent = () => {
+        if (bgEl) bgEl.style.backgroundImage = `url('${hero.backdrop || hero.poster}')`;
+        document.getElementById('hero-title').textContent = hero.titleEs || hero.title;
+        document.getElementById('hero-overview').textContent = hero.overview || 'Sin descripción disponible.';
+        const metaParts = [hero.type === 'series' ? 'Serie' : 'Película', hero.year].filter(Boolean);
+        document.getElementById('hero-meta-line').textContent = `${metaParts.join(' • ')} (${heroIdx + 1}/${heroSlides.length})`;
+        document.getElementById('hero-play').onclick = () => playMedia(hero);
+        document.getElementById('hero-info').onclick = () => openDetail(hero);
+        const dots = document.getElementById('hero-dots');
+        if (dots) {
+          dots.innerHTML = '';
+          heroSlides.forEach((_, i) => {
+            const d = document.createElement('button');
+            d.className = `hero-dot${i === heroIdx ? ' active' : ''}`;
+            d.tabIndex = -1;
+            d.setAttribute('aria-label', `Destacado ${i + 1}`);
+            d.onclick = () => { renderHeroSlide(i, true); restartHeroAuto(); };
+            dots.appendChild(d);
+          });
+        }
+        if (contentEl) contentEl.classList.remove('fading');
+      };
+      if (animate && contentEl) {
+        contentEl.classList.add('fading');
+        setTimeout(applyContent, 160);
+      } else {
+        applyContent();
+      }
+    }
+
+    function restartHeroAuto() {
+      clearInterval(heroAutoTimer);
+      if (heroSlides.length <= 1) return;
+      heroAutoTimer = setInterval(() => {
+        if (document.hidden || overlay.classList.contains('active') || detailModal.classList.contains('active')) return;
+        renderHeroSlide(heroIdx + 1, true);
+      }, 8000);
+    }
+
+    document.getElementById('hero-prev').onclick = () => { renderHeroSlide(heroIdx - 1, true); restartHeroAuto(); };
+    document.getElementById('hero-next').onclick = () => { renderHeroSlide(heroIdx + 1, true); restartHeroAuto(); };
+
     async function loadCatalog() {
       const wrap = document.getElementById('categories-wrap');
       wrap.innerHTML = '';
       renderContinueWatching();
 
       const globalSeen = new Set();
-      let heroSet = false;
+      heroSlides = [];
+      let heroInitialized = false;
 
       // Load categories progressively (3 at a time)
       for (let i = 0; i < CATEGORIES.length; i += 3) {
@@ -2361,15 +2489,24 @@
         );
 
         results.forEach((cat) => {
-          if (!heroSet && cat.items.length > 0) {
-            heroSet = true;
-            const hero = cat.items[0];
-            document.getElementById('hero').style.backgroundImage = `url('${hero.backdrop || hero.poster}')`;
-            document.getElementById('hero-title').textContent = hero.titleEs || hero.title;
-            document.getElementById('hero-overview').textContent = hero.overview;
-            document.getElementById('hero-play').onclick = () => playMedia(hero);
-            document.getElementById('hero-info').onclick = () => openDetail(hero);
-            focusInitialHero();
+          if (!heroInitialized && cat.items.length > 0) {
+            const heroIds = new Set();
+            const picks = [];
+            results.forEach((r) => {
+              const cand = (r.items || []).find((m) => !heroIds.has(m.id) && (m.backdrop || m.poster));
+              if (cand && picks.length < 4) { picks.push(cand); heroIds.add(cand.id); }
+            });
+            for (const m of (cat.items || [])) {
+              if (picks.length >= 4) break;
+              if (!heroIds.has(m.id)) { picks.push(m); heroIds.add(m.id); }
+            }
+            if (picks.length > 0) {
+              heroInitialized = true;
+              heroSlides = picks;
+              renderHeroSlide(0, false);
+              restartHeroAuto();
+              focusInitialHero();
+            }
           }
 
           const uniqueItems = cat.items.filter((item) => {
