@@ -653,14 +653,10 @@
   <div id="virtual-cursor"></div>
 
   <header class="topbar">
-    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+    <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
       <div class="brand">BUTACA<span>7</span></div>
-      <input id="tv-search-input" type="search" readonly placeholder="🔍 Buscar película, serie o anime... (pulsa OK)" style="background:rgba(18,21,30,0.92);color:#fff;border:1px solid rgba(255,255,255,0.18);padding:8px 14px;border-radius:10px;font-size:14px;width:290px;outline:none;cursor:pointer;" />
-      <button id="toggle-hide-unavail" style="background:rgba(255,255,255,0.1);color:#e2e8f0;border:1px solid rgba(255,255,255,0.15);padding:7px 14px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;">Ocultar sin fuentes: NO</button>
-      <button id="btn-debrid-cfg" style="background:rgba(255,255,255,0.1);color:#e2e8f0;border:1px solid rgba(255,255,255,0.15);padding:7px 14px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;">⚙ Debrid</button>
-      <button id="btn-show-qr" style="background:rgba(255,255,255,0.1);color:#e2e8f0;border:1px solid rgba(255,255,255,0.15);padding:7px 14px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;">📱 Mando QR</button>
+      <input id="tv-search-input" type="search" readonly placeholder="🔍 Buscar película, serie o anime... (pulsa OK)" style="background:rgba(18,21,30,0.92);color:#fff;border:1px solid rgba(255,255,255,0.18);padding:8px 14px;border-radius:10px;font-size:14px;width:300px;outline:none;cursor:pointer;" />
       <button id="btn-open-remote" class="mobile-remote-btn" onclick="location.href='/remote'" style="background:var(--accent);color:#fff;border:none;padding:9px 14px;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;">📱 Abrir Control Remoto</button>
-      <button id="btn-reload-tv" onclick="location.reload()" style="background:rgba(255,255,255,0.1);color:#e2e8f0;border:1px solid rgba(255,255,255,0.15);padding:7px 14px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;">🔄 Actualizar</button>
     </div>
     <div class="qr-card">
       <img id="qr-img" alt="QR Control Remoto" />
@@ -841,6 +837,7 @@
       const sr = document.getElementById('search-results-row');
       if (sr) sr.remove();
       window.scrollTo(0, 0);
+      try { if (typeof pickFreshHeroSlides === 'function') pickFreshHeroSlides(); } catch {}
       playIntroSplash(4000, true);
     }
 
@@ -884,7 +881,8 @@
     const qrModal = document.getElementById('qr-modal');
     function openQrModal() { qrModal.classList.add('active'); }
     function closeQrModal() { qrModal.classList.remove('active'); }
-    document.getElementById('btn-show-qr').onclick = openQrModal;
+    const showQrBtn = document.getElementById('btn-show-qr');
+    if (showQrBtn) showQrBtn.onclick = openQrModal;
     document.getElementById('btn-player-qr').onclick = openQrModal;
     document.getElementById('qr-close').onclick = closeQrModal;
     document.getElementById('qr-new-code').onclick = () => {
@@ -905,16 +903,18 @@
           baseUrl = info.localUrl;
         }
         const cfgBtn = document.getElementById('btn-debrid-cfg');
-        if (info.hasRealDebrid) {
-          cfgBtn.textContent = '● Real-Debrid Activo';
-          cfgBtn.style.color = '#4ade80';
-          cfgBtn.style.borderColor = 'rgba(74,222,128,0.4)';
-        } else if (info.hasTorbox) {
-          cfgBtn.textContent = '● TorBox Activo';
-          cfgBtn.style.color = '#4ade80';
-          cfgBtn.style.borderColor = 'rgba(74,222,128,0.4)';
-          localStorage.removeItem('butaca7_unavail');
+        if (cfgBtn) {
+          if (info.hasRealDebrid) {
+            cfgBtn.textContent = '● Real-Debrid Activo';
+            cfgBtn.style.color = '#4ade80';
+            cfgBtn.style.borderColor = 'rgba(74,222,128,0.4)';
+          } else if (info.hasTorbox) {
+            cfgBtn.textContent = '● TorBox Activo';
+            cfgBtn.style.color = '#4ade80';
+            cfgBtn.style.borderColor = 'rgba(74,222,128,0.4)';
+          }
         }
+        if (info.hasTorbox) localStorage.removeItem('butaca7_unavail');
         if (typeof info.certDaysLeft === 'number' && info.certDaysLeft <= 30 && !sessionStorage.getItem('butaca7_cert_dismissed')) {
           const banner = document.getElementById('cert-alert-banner');
           const txt = document.getElementById('cert-alert-text');
@@ -979,7 +979,8 @@
     };
 
     const debridModal = document.getElementById('debrid-modal');
-    document.getElementById('btn-debrid-cfg').onclick = () => debridModal.classList.add('active');
+    const debridCfgBtn = document.getElementById('btn-debrid-cfg');
+    if (debridCfgBtn) debridCfgBtn.onclick = () => debridModal.classList.add('active');
     document.getElementById('debrid-cancel').onclick = () => debridModal.classList.remove('active');
     document.getElementById('debrid-save').onclick = async () => {
       const realDebridToken = document.getElementById('rd-token-input').value.trim();
@@ -2298,8 +2299,10 @@
     function applyUnavailableVisibility() {
       const unavail = getUnavailableSet();
       const btn = document.getElementById('toggle-hide-unavail');
-      btn.textContent = `Ocultar sin fuentes: ${hideUnavailable ? 'SÍ' : 'NO'}`;
-      btn.style.background = hideUnavailable ? 'var(--accent)' : 'rgba(255,255,255,0.1)';
+      if (btn) {
+        btn.textContent = `Ocultar sin fuentes: ${hideUnavailable ? 'SÍ' : 'NO'}`;
+        btn.style.background = hideUnavailable ? 'var(--accent)' : 'rgba(255,255,255,0.1)';
+      }
       document.querySelectorAll('.card[data-id]').forEach((card) => {
         const isDead = unavail.has(card.dataset.id);
         card.style.opacity = isDead ? '0.4' : '1';
@@ -2319,11 +2322,14 @@
         applyUnavailableVisibility();
       }
     }
-    document.getElementById('toggle-hide-unavail').onclick = () => {
-      hideUnavailable = !hideUnavailable;
-      localStorage.setItem('butaca7_hide_unavail', String(hideUnavailable));
-      applyUnavailableVisibility();
-    };
+    const toggleUnavailBtn = document.getElementById('toggle-hide-unavail');
+    if (toggleUnavailBtn) {
+      toggleUnavailBtn.onclick = () => {
+        hideUnavailable = !hideUnavailable;
+        localStorage.setItem('butaca7_hide_unavail', String(hideUnavailable));
+        applyUnavailableVisibility();
+      };
+    }
 
     function createCard(item) {
       const card = document.createElement('div');
@@ -2417,9 +2423,60 @@
       }
     }
 
+    let heroPool = [];
     let heroSlides = [];
     let heroIdx = 0;
     let heroAutoTimer = null;
+
+    function shuffleList(arr) {
+      const a = [...arr];
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    }
+
+    function pickFreshHeroSlides() {
+      if (!heroPool.length) return;
+      const movies = shuffleList(heroPool.filter((m) => m.type !== 'series'));
+      const series = shuffleList(heroPool.filter((m) => m.type === 'series'));
+      const picks = [];
+      const used = new Set();
+      const pushUnique = (item) => {
+        if (item && !used.has(item.id) && picks.length < 4) {
+          used.add(item.id);
+          picks.push(item);
+        }
+      };
+      if (movies[0]) pushUnique(movies[0]);
+      if (series[0]) pushUnique(series[0]);
+      if (movies[1]) pushUnique(movies[1]);
+      for (const item of shuffleList(heroPool)) pushUnique(item);
+      if (picks.length > 0) {
+        heroSlides = picks;
+        renderHeroSlide(0, false);
+        restartHeroAuto();
+      }
+    }
+
+    function syncContinueWatchingTitles(items) {
+      if (!items || !items.length) return;
+      const map = getProgressMap();
+      let changed = false;
+      items.forEach((it) => {
+        const entry = map[it.id];
+        if (entry?.item && it.titleEs && entry.item.titleEs !== it.titleEs) {
+          entry.item.titleEs = it.titleEs;
+          if (it.overview) entry.item.overview = it.overview;
+          changed = true;
+        }
+      });
+      if (changed) {
+        localStorage.setItem('butaca7_progress', JSON.stringify(map));
+        renderContinueWatching();
+      }
+    }
 
     function renderHeroSlide(idx, animate = true) {
       if (!heroSlides.length) return;
@@ -2475,6 +2532,7 @@
       renderContinueWatching();
 
       const globalSeen = new Set();
+      heroPool = [];
       heroSlides = [];
       let heroInitialized = false;
 
@@ -2488,26 +2546,26 @@
           }))
         );
 
-        results.forEach((cat) => {
-          if (!heroInitialized && cat.items.length > 0) {
-            const heroIds = new Set();
-            const picks = [];
-            results.forEach((r) => {
-              const cand = (r.items || []).find((m) => !heroIds.has(m.id) && (m.backdrop || m.poster));
-              if (cand && picks.length < 4) { picks.push(cand); heroIds.add(cand.id); }
+        const poolSeen = new Set(heroPool.map((x) => x.id));
+        results.forEach((r) => {
+          syncContinueWatchingTitles(r.items);
+          if (heroPool.length < 24) {
+            (r.items || []).slice(0, 8).forEach((m) => {
+              if (!poolSeen.has(m.id) && (m.backdrop || m.poster)) {
+                poolSeen.add(m.id);
+                heroPool.push(m);
+              }
             });
-            for (const m of (cat.items || [])) {
-              if (picks.length >= 4) break;
-              if (!heroIds.has(m.id)) { picks.push(m); heroIds.add(m.id); }
-            }
-            if (picks.length > 0) {
-              heroInitialized = true;
-              heroSlides = picks;
-              renderHeroSlide(0, false);
-              restartHeroAuto();
-              focusInitialHero();
-            }
           }
+        });
+
+        if (!heroInitialized && heroPool.length > 0) {
+          heroInitialized = true;
+          pickFreshHeroSlides();
+          focusInitialHero();
+        }
+
+        results.forEach((cat) => {
 
           const uniqueItems = cat.items.filter((item) => {
             if (globalSeen.has(item.id)) return false;

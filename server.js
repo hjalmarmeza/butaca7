@@ -360,7 +360,7 @@ async function translateChunkToSpanish(texts) {
   if (!texts.length) return { ok: true, lines: [] };
   try {
     const r = await fetch(
-      'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=es&dt=t',
+      'https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=es&dt=t',
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
