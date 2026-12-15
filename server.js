@@ -2,13 +2,19 @@ const { spawn, execSync } = require('child_process');
 const express = require('express');
 const fs = require('fs');
 const http = require('http');
+const https = require('https');
 const os = require('os');
 const path = require('path');
 const torrentStream = require('torrent-stream');
 const { WebSocketServer } = require('ws');
 
 const app = express();
-const server = http.createServer(app);
+const TLS_CERT_PATH = process.env.TLS_CERT_PATH || '';
+const TLS_KEY_PATH = process.env.TLS_KEY_PATH || '';
+const useTls = Boolean(TLS_CERT_PATH && TLS_KEY_PATH && fs.existsSync(TLS_CERT_PATH) && fs.existsSync(TLS_KEY_PATH));
+const server = useTls
+  ? https.createServer({ cert: fs.readFileSync(TLS_CERT_PATH), key: fs.readFileSync(TLS_KEY_PATH) }, app)
+  : http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
 
 const PORT = process.env.PORT || 3000;
@@ -1727,7 +1733,8 @@ setInterval(() => {
 }, 25000);
 
 server.listen(PORT, () => {
-  console.log(`Butaca 7 Server running at http://localhost:${PORT}`);
-  console.log(`TV Mode:     http://localhost:${PORT}/tv`);
-  console.log(`Remote Mode: http://localhost:${PORT}/remote`);
+  const proto = useTls ? 'https' : 'http';
+  console.log(`Butaca 7 Server running at ${proto}://localhost:${PORT}`);
+  console.log(`TV Mode:     ${proto}://localhost:${PORT}/tv`);
+  console.log(`Remote Mode: ${proto}://localhost:${PORT}/remote`);
 });
