@@ -2381,6 +2381,69 @@
       { label: 'Comedia', type: 'movie', genre: 'Comedy' },
     ];
 
+    function getClientEsMap() {
+      try { return JSON.parse(localStorage.getItem('butaca7_es_titles') || '{}'); } catch { return {}; }
+    }
+    function setClientEsMap(map) {
+      try {
+        const keys = Object.keys(map);
+        if (keys.length > 800) keys.slice(0, keys.length - 800).forEach((k) => delete map[k]);
+        localStorage.setItem('butaca7_es_titles', JSON.stringify(map));
+      } catch {}
+    }
+    async function clientTranslateTexts(texts) {
+      if (!texts.length) return [];
+      try {
+        const r = await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=es&dt=t', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: 'q=' + encodeURIComponent(texts.join('\n')),
+        });
+        if (!r.ok) return null;
+        const data = await r.json();
+        const joined = (data[0] || []).map((c) => c[0]).join('');
+        const lines = joined.split('\n');
+        if (lines.length !== texts.length) return null;
+        return lines.map((s) => {
+          const t = (s || '').trim();
+          return t ? t.charAt(0).toUpperCase() + t.slice(1) : '';
+        });
+      } catch {
+        return null;
+      }
+    }
+    async function clientTranslateItems(items) {
+      if (!items || !items.length) return items;
+      const cache = getClientEsMap();
+      const missing = [];
+      items.forEach((it) => {
+        if (!it || !it.id) return;
+        if (it.titleEs && it.titleEs !== it.title) {
+          cache[it.id] = it.titleEs;
+        } else if (cache[it.id]) {
+          it.titleEs = cache[it.id];
+        } else if (it.title) {
+          missing.push(it);
+        }
+      });
+      if (missing.length > 0) {
+        const chunks = [];
+        for (let i = 0; i < missing.length; i += 15) chunks.push(missing.slice(i, i + 15));
+        await Promise.all(chunks.map(async (chunk) => {
+          const res = await clientTranslateTexts(chunk.map((m) => m.title));
+          if (!res) return;
+          chunk.forEach((m, idx) => {
+            if (res[idx]) {
+              m.titleEs = res[idx];
+              cache[m.id] = res[idx];
+            }
+          });
+        }));
+      }
+      setClientEsMap(cache);
+      return items;
+    }
+
     let searchTimer = null;
     document.getElementById('tv-search-input').addEventListener('input', (e) => {
       const q = e.target.value.trim();
@@ -2393,7 +2456,7 @@
       searchTimer = setTimeout(async () => {
         const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
         const data = await res.json();
-        const items = data.items || [];
+        const items = await clientTranslateItems(data.items || []);
         const existing = document.getElementById('search-results-row');
         if (existing) existing.remove();
 
@@ -2417,7 +2480,7 @@
         const res = await fetch(`/api/catalog?${params.toString()}`);
         if (!res.ok) return [];
         const data = await res.json();
-        return data.items || [];
+        return await clientTranslateItems(data.items || []);
       } catch {
         return [];
       }
@@ -2457,6 +2520,18 @@
         heroSlides = picks;
         renderHeroSlide(0, false);
         restartHeroAuto();
+        const ovNeed = picks.filter((p) => p.overview && p.overview !== 'Sin descripción disponible.' && !p._ovEs);
+        if (ovNeed.length > 0) {
+          clientTranslateTexts(ovNeed.map((p) => p.overview.replace(/\s+/g, ' ').trim())).then((tr) => {
+            if (!tr) return;
+            ovNeed.forEach((p, idx) => {
+              if (tr[idx]) { p.overview = tr[idx]; p._ovEs = true; }
+            });
+            if (heroSlides[heroIdx]) {
+              document.getElementById('hero-overview').textContent = heroSlides[heroIdx].overview || 'Sin descripción disponible.';
+            }
+          });
+        }
       }
     }
 

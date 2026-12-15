@@ -409,11 +409,46 @@ async function translateBatchToSpanish(texts) {
   };
 }
 
+async function fetchWikidataSpanishTitles(imdbIds) {
+  const cleanIds = [...new Set((imdbIds || []).filter((id) => /^tt\d+$/.test(id)))].slice(0, 60);
+  if (!cleanIds.length) return {};
+  try {
+    const vals = cleanIds.map((id) => `"${id}"`).join(' ');
+    const sparql = `SELECT ?imdb ?labelEs WHERE { VALUES ?imdb { ${vals} } ?item wdt:P345 ?imdb . ?item rdfs:label ?labelEs FILTER(LANG(?labelEs) = "es") }`;
+    const r = await fetch(`https://query.wikidata.org/sparql?format=json&query=${encodeURIComponent(sparql)}`, {
+      headers: { 'User-Agent': 'Butaca7App/1.0 (https://butaca7.onrender.com)' },
+      signal: AbortSignal.timeout(3500),
+    });
+    if (!r.ok) return {};
+    const d = await r.json();
+    const out = {};
+    for (const row of (d.results?.bindings || [])) {
+      const imdb = row.imdb?.value;
+      const es = row.labelEs?.value;
+      if (imdb && es && !out[imdb]) out[imdb] = es;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
 async function enrichWithSpanishTitles(items) {
   items.forEach((item) => {
     if (titleEsCache.has(item.id)) item.titleEs = titleEsCache.get(item.id);
   });
-  const missing = items.filter((item) => !titleEsCache.has(item.id) && item.titleEs === item.title && item.title);
+  let missing = items.filter((item) => !titleEsCache.has(item.id) && item.titleEs === item.title && item.title);
+  if (missing.length > 0) {
+    const wikiMap = await fetchWikidataSpanishTitles(missing.map((m) => m.id));
+    missing.forEach((m) => {
+      const wEs = wikiMap[m.id];
+      if (wEs && wEs.toLowerCase() !== m.title.toLowerCase()) {
+        titleEsCache.set(m.id, wEs);
+        m.titleEs = wEs;
+      }
+    });
+    missing = missing.filter((item) => !titleEsCache.has(item.id) && item.titleEs === item.title);
+  }
   if (missing.length > 0) {
     const res = await translateBatchToSpanish(missing.map((m) => m.title));
     missing.forEach((m, idx) => {
