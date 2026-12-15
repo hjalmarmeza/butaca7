@@ -9,6 +9,7 @@ APP_DIR="$(cd "$(dirname "$0")" && pwd)"
 OUT_DIR="/tmp/butaca7-wgt"
 
 echo "Conectando a TV Samsung en $TV_IP..."
+"$SDB_BIN" disconnect "$TV_IP" >/dev/null 2>&1 || true
 "$SDB_BIN" connect "$TV_IP"
 TARGET="$("$SDB_BIN" devices | awk -v ip="$TV_IP:26101" '$1==ip && $2=="device" {print $3; exit}')"
 if [ -z "$TARGET" ]; then
