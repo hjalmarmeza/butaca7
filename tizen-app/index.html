@@ -98,12 +98,11 @@
   <script>
     (function () {
       var BASE = 'https://butaca7.onrender.com';
-      var TARGET = BASE + '/tv?no_splash=1';
+      var TARGET = BASE + '/tv?from_tv=1';
       var startedAt = Date.now();
-      var MIN_SPLASH_MS = 1850;
+      var MIN_SPLASH_MS = 2800;
       var redirected = false;
       var statusEl = document.getElementById('status-line');
-      var stageEl = document.getElementById('stage');
 
       setTimeout(function () {
         if (!redirected && statusEl) {
@@ -117,10 +116,7 @@
         redirected = true;
         var wait = Math.max(0, MIN_SPLASH_MS - (Date.now() - startedAt));
         setTimeout(function () {
-          if (stageEl) stageEl.classList.add('leaving');
-          setTimeout(function () {
-            window.location.replace(TARGET);
-          }, 260);
+          window.location.replace(TARGET);
         }, wait);
       }
 

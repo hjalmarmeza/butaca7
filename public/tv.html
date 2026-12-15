@@ -723,7 +723,17 @@
     }
 
     let splashTimer = null;
-    function playIntroSplash(durationMs = 1900, forceFocusHero = false) {
+    function coverWithSplashInstant() {
+      const splash = document.getElementById('intro-splash');
+      if (!splash) return;
+      clearTimeout(splashTimer);
+      splash.style.transition = 'none';
+      splash.classList.remove('done');
+      void splash.offsetHeight;
+      splash.style.transition = '';
+    }
+
+    function playIntroSplash(durationMs = 4000, forceFocusHero = false) {
       const splash = document.getElementById('intro-splash');
       if (!splash) { focusInitialHero(forceFocusHero); return; }
       clearTimeout(splashTimer);
@@ -739,6 +749,7 @@
     }
 
     function resetToEntrance() {
+      coverWithSplashInstant();
       try { if (typeof overlay !== 'undefined' && overlay.classList.contains('active')) closePlayer(); } catch {}
       try { if (typeof detailModal !== 'undefined' && detailModal.classList.contains('active')) closeDetail(); } catch {}
       try { if (typeof qrModal !== 'undefined' && qrModal.classList.contains('active')) closeQrModal(); } catch {}
@@ -752,7 +763,7 @@
       const sr = document.getElementById('search-results-row');
       if (sr) sr.remove();
       window.scrollTo(0, 0);
-      playIntroSplash(1900, true);
+      playIntroSplash(4000, true);
     }
 
     (function initSplashLifecycle() {
@@ -760,20 +771,27 @@
       if (location.search.includes('no_splash=1')) {
         if (splash) splash.classList.add('done');
         focusInitialHero();
+      } else if (location.search.includes('from_tv=1')) {
+        playIntroSplash(1400, true);
       } else {
-        playIntroSplash(1900);
+        playIntroSplash(4000, true);
       }
 
       let hiddenAt = 0;
       document.addEventListener('visibilitychange', () => {
         if (document.hidden) {
           hiddenAt = Date.now();
-        } else if (hiddenAt && Date.now() - hiddenAt >= 600) {
+          coverWithSplashInstant();
+        } else if (hiddenAt && Date.now() - hiddenAt >= 400) {
           hiddenAt = 0;
           resetToEntrance();
         } else {
           hiddenAt = 0;
+          if (splash) splash.classList.add('done');
         }
+      });
+      window.addEventListener('pagehide', () => {
+        coverWithSplashInstant();
       });
       window.addEventListener('pageshow', (e) => {
         if (e.persisted) resetToEntrance();
