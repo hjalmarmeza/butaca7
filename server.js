@@ -199,11 +199,16 @@ const CURATED_CHRISTIAN = [
 ];
 
 const CURATED_NOVELAS = [
+  { id: 'tt0233127', type: 'series', titleEs: 'Yo soy Betty, la fea (Colombia, 1999)' },
   { id: 'tt0130410', type: 'series', titleEs: 'Marimar (México, 1994)' },
   { id: 'tt0414766', type: 'series', titleEs: 'Rebelde (México, 2004)' },
-  { id: 'tt0202765', type: 'series', titleEs: 'Terra Nostra (Brasil, 1999)' },
-  { id: 'tt0138277', type: 'series', titleEs: 'Xica da Silva (Brasil, 1996)' },
-  { id: 'tt19267756', type: 'series', titleEs: 'Pantanal (Brasil, 2022)' },
+  { id: 'tt1704637', type: 'series', titleEs: 'La Reina del Sur (2011)' },
+  { id: 'tt0216459', type: 'series', titleEs: 'Café con aroma de mujer (Colombia, 1993)' },
+  { id: 'tt1244387', type: 'series', titleEs: 'Sin senos no hay paraíso (2008)' },
+  { id: 'tt6340304', type: 'series', titleEs: 'Rosario Tijeras (2016)' },
+  { id: 'tt8387348', type: 'series', titleEs: 'La Casa de las Flores (México, 2018)' },
+  { id: 'tt2187850', type: 'series', titleEs: 'Pablo Escobar: El Patrón del Mal (2012)' },
+  { id: 'tt14417802', type: 'series', titleEs: 'El Cartel de los Sapos: El Origen (2021)' },
 ];
 
 const CURATED_RETRO_MOVIES = [
@@ -294,6 +299,7 @@ function getLocalIp() {
 const TIZEN_CERT_EXPIRES = process.env.TIZEN_CERT_EXPIRES || '2027-12-13T20:27:38Z';
 
 app.get('/api/server-info', (_req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
   const certMs = Date.parse(TIZEN_CERT_EXPIRES);
   const certDaysLeft = Number.isFinite(certMs) ? Math.ceil((certMs - Date.now()) / 86400000) : null;
   res.json({
@@ -619,13 +625,13 @@ async function filterPlayableItems(items) {
     .filter(Boolean);
 }
 
-async function fetchCinemetaPages(targetType, targetGenre, offsets) {
+async function fetchCinemetaPages(targetType, targetGenre, offsets, catalogName = 'top') {
   const pages = await Promise.all(
     offsets.map(async (s) => {
       try {
         const url = targetGenre
-          ? `https://v3-cinemeta.strem.io/catalog/${targetType}/top/genre=${encodeURIComponent(targetGenre)}&skip=${s}.json`
-          : `https://v3-cinemeta.strem.io/catalog/${targetType}/top/skip=${s}.json`;
+          ? `https://v3-cinemeta.strem.io/catalog/${targetType}/${catalogName}/genre=${encodeURIComponent(targetGenre)}&skip=${s}.json`
+          : `https://v3-cinemeta.strem.io/catalog/${targetType}/${catalogName}/skip=${s}.json`;
         const r = await fetch(url);
         const d = await r.json();
         return d.metas || [];
@@ -654,14 +660,25 @@ app.get('/api/catalog', async (req, res) => {
   const skip = Number(req.query.skip || 0);
   const cacheKey = `${type}|${genre}|${custom}|${skip}`;
 
-  if (catalogCache.has(cacheKey)) {
-    return res.json(catalogCache.get(cacheKey));
+  const cached = catalogCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return res.json(cached.payload);
   }
 
   try {
     let items = [];
 
-    if (custom === 'cristianas') {
+    if (custom === 'estrenos') {
+      const curYear = new Date().getFullYear();
+      const [yCur, yPrev] = await Promise.all([
+        fetchCinemetaPages(type, String(curYear), [skip], 'year'),
+        fetchCinemetaPages(type, String(curYear - 1), [skip], 'year'),
+      ]);
+      const seen = new Set();
+      const merged = [...yCur, ...yPrev].filter((m) => m && m.id && !seen.has(m.id) && seen.add(m.id));
+      items = merged.map((m) => mapCinemetaItem({ ...m, type }, type === 'series' ? 'Series en Estreno' : 'Estrenos'));
+      await enrichWithSpanishTitles(items);
+    } else if (custom === 'cristianas') {
       items = skip === 0 ? await fetchCuratedMetas('movie', CURATED_CHRISTIAN, 'Películas Cristianas') : [];
     } else if (custom === 'novelas') {
       items = skip === 0 ? await fetchCuratedMetas('series', CURATED_NOVELAS, 'Novelas') : [];
@@ -700,7 +717,7 @@ app.get('/api/catalog', async (req, res) => {
     }
 
     const payload = { source: 'cinemeta', items };
-    if (items.length > 0) catalogCache.set(cacheKey, payload);
+    if (items.length > 0) catalogCache.set(cacheKey, { payload, expiresAt: Date.now() + 6 * 3600 * 1000 });
     return res.json(payload);
   } catch (err) {
     console.error('Cinemeta error:', err.message);
@@ -1056,10 +1073,15 @@ function probeMediaInfo(inputSource) {
         });
         const spa = audioTracks.find((t) => t.isSpanish)
           || audioTracks.find((t) => /^(spa|es|esp|lat)/.test(t.lang) || /espa|spanish|castellano|latino/i.test(t.title));
+        const cleanFallback = spa
+          || audioTracks.find((t) => t.lang && !/^(rus|ru|ukr|uk)$/.test(t.lang) && !/mvo|dvo|dub|rus/i.test(t.title))
+          || null;
         if (spa) {
           console.log(`[Butaca 7] Selected Spanish audio stream index #${spa.index} (${spa.label})`);
+        } else if (cleanFallback) {
+          console.log(`[Butaca 7] Avoided voiceover track; selected clean audio #${cleanFallback.index} (${cleanFallback.label})`);
         }
-        return resolve({ spaIndex: spa ? spa.index : null, duration, audioTracks });
+        return resolve({ spaIndex: cleanFallback ? cleanFallback.index : null, duration, audioTracks });
       } catch {}
       resolve({ spaIndex: null, duration: 0, audioTracks: [] });
     });

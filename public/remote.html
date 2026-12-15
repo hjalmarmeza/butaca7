@@ -94,6 +94,57 @@
       grid-template-columns: repeat(2, 1fr);
       gap: 10px;
     }
+    .btn-row-5 {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .btn-row-5 button {
+      padding: 12px 4px;
+      font-size: 12px;
+    }
+    .remote-seek-wrap {
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+      margin-bottom: 12px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.08);
+    }
+    .remote-seek-wrap.visible {
+      display: flex;
+    }
+    .remote-now-playing {
+      font-size: 13px;
+      font-weight: 700;
+      color: #fff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .remote-seek-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .remote-time {
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      color: var(--muted);
+      min-width: 44px;
+    }
+    .remote-time.end { text-align: right; }
+    #remote-seek-slider {
+      flex: 1;
+      height: 32px;
+      accent-color: var(--accent);
+      cursor: pointer;
+      touch-action: pan-x;
+      margin: 0;
+    }
     button {
       background: #1e2436;
       color: #fff;
@@ -190,10 +241,20 @@
   <!-- Playback Controls -->
   <div class="controls-card">
     <div class="controls-title">Reproducción</div>
-    <div class="btn-row">
-      <button onclick="sendCmd({ type: 'SEEK', seconds: -10 })">⏪ -10s</button>
-      <button class="primary" onclick="sendCmd({ type: 'TOGGLE_PLAY' })">⏯ Play/Pausa</button>
-      <button onclick="sendCmd({ type: 'SEEK', seconds: 10 })">+10s ⏩</button>
+    <div id="remote-seek-wrap" class="remote-seek-wrap">
+      <div id="remote-now-playing" class="remote-now-playing">Reproduciendo en TV</div>
+      <div class="remote-seek-row">
+        <span id="remote-cur" class="remote-time">0:00</span>
+        <input id="remote-seek-slider" type="range" min="0" max="100" step="1" value="0" aria-label="Posición de reproducción" />
+        <span id="remote-dur" class="remote-time end">--:--</span>
+      </div>
+    </div>
+    <div class="btn-row-5">
+      <button onclick="sendCmd({ type: 'SEEK', seconds: -300 })">-5m</button>
+      <button onclick="sendCmd({ type: 'SEEK', seconds: -30 })">-30s</button>
+      <button id="remote-play-btn" class="primary" onclick="sendCmd({ type: 'TOGGLE_PLAY' })">⏯</button>
+      <button onclick="sendCmd({ type: 'SEEK', seconds: 30 })">+30s</button>
+      <button onclick="sendCmd({ type: 'SEEK', seconds: 300 })">+5m</button>
     </div>
     <div class="btn-row-2">
       <button onclick="sendCmd({ type: 'TOGGLE_MUTE' })">🔇 Silenciar</button>
@@ -269,6 +330,8 @@
           tvConnected = Boolean(msg.connected);
           statusEl.textContent = tvConnected ? '● TV Conectada' : `○ TV (${roomId}) desconectada`;
           statusEl.className = tvConnected ? 'status ok' : 'status';
+        } else if (msg.type === 'PLAYBACK_STATE') {
+          updateRemoteSeekUI(msg);
         }
       };
 
@@ -298,6 +361,67 @@
         if (roomId) connectWS();
         else document.getElementById('room-code-input').focus();
       }
+    }
+
+    // Playback seek bar logic (synced via WS PLAYBACK_STATE -> SEEK_TO)
+    const seekWrapEl = document.getElementById('remote-seek-wrap');
+    const seekTitleEl = document.getElementById('remote-now-playing');
+    const seekCurEl = document.getElementById('remote-cur');
+    const seekDurEl = document.getElementById('remote-dur');
+    const seekSliderEl = document.getElementById('remote-seek-slider');
+    const playBtnEl = document.getElementById('remote-play-btn');
+    let isDraggingSeek = false;
+    let lastSeekSentAt = 0;
+
+    function formatRemoteTime(sec) {
+      const s = Math.max(0, Math.floor(Number(sec) || 0));
+      const h = Math.floor(s / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      const rem = s % 60;
+      if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+      return `${m}:${String(rem).padStart(2, '0')}`;
+    }
+
+    function updateRemoteSeekUI(state) {
+      if (!state || !state.active) {
+        seekWrapEl.classList.remove('visible');
+        playBtnEl.textContent = '⏯';
+        return;
+      }
+      seekWrapEl.classList.add('visible');
+      seekTitleEl.textContent = state.title || 'Reproduciendo en TV';
+      playBtnEl.textContent = state.paused ? '▶' : '⏸';
+      const dur = Number(state.duration) || 0;
+      const cur = Number(state.currentTime) || 0;
+      if (!isDraggingSeek && Date.now() - lastSeekSentAt > 1200) {
+        seekSliderEl.max = dur > 0 ? Math.floor(dur) : 100;
+        seekSliderEl.value = dur > 0 ? Math.min(Math.floor(dur), Math.floor(cur)) : 0;
+        seekSliderEl.disabled = dur <= 0;
+        seekCurEl.textContent = formatRemoteTime(cur);
+        seekDurEl.textContent = dur > 0 ? formatRemoteTime(dur) : '--:--';
+      }
+    }
+
+    if (seekSliderEl) {
+      const startDrag = () => { isDraggingSeek = true; };
+      seekSliderEl.addEventListener('pointerdown', startDrag);
+      seekSliderEl.addEventListener('touchstart', startDrag, { passive: true });
+      seekSliderEl.addEventListener('input', () => {
+        isDraggingSeek = true;
+        seekCurEl.textContent = formatRemoteTime(seekSliderEl.value);
+      });
+      const commitSeek = () => {
+        if (!isDraggingSeek) return;
+        isDraggingSeek = false;
+        const targetSec = Number(seekSliderEl.value);
+        if (Number.isFinite(targetSec)) {
+          lastSeekSentAt = Date.now();
+          sendCmd({ type: 'SEEK_TO', seconds: targetSec });
+        }
+      };
+      seekSliderEl.addEventListener('change', commitSeek);
+      seekSliderEl.addEventListener('pointerup', commitSeek);
+      seekSliderEl.addEventListener('touchend', commitSeek);
     }
 
     // Trackpad logic (touch + mouse support)

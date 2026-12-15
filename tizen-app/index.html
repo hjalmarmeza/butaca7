@@ -4,23 +4,154 @@
   <meta charset="UTF-8" />
   <title>Butaca 7</title>
   <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
-      margin: 0;
-      padding: 0;
-      background: #08090d;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #050508;
       color: #f5f7fa;
-      font-family: sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .splash-stage {
+      position: fixed;
+      inset: 0;
       display: flex;
+      flex-direction: column;
       align-items: center;
       justify-content: center;
-      height: 100vh;
+      background: radial-gradient(circle at 50% 44%, rgba(229, 9, 20, 0.16) 0%, rgba(10, 11, 16, 0.96) 52%, #050508 100%);
+      transition: opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1), transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .splash-stage.leaving {
+      opacity: 0;
+      transform: scale(1.03);
+    }
+    .splash-lockup {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+      animation: cinemaReveal 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    .splash-icon {
+      width: 82px;
+      height: 82px;
+      border-radius: 18px;
+      box-shadow: 0 18px 46px rgba(229, 9, 20, 0.28), 0 0 0 1px rgba(255, 255, 255, 0.08);
+      object-fit: cover;
+    }
+    .splash-wordmark {
+      font-size: 62px;
+      font-weight: 900;
+      letter-spacing: -1.8px;
+      line-height: 1;
+      color: #ffffff;
+    }
+    .splash-wordmark span {
+      color: #e50914;
+      margin-left: 8px;
+    }
+    .splash-beam {
+      width: min(380px, 56vw);
+      height: 2px;
+      margin-top: 26px;
+      border-radius: 2px;
+      background: linear-gradient(90deg, transparent, rgba(229, 9, 20, 0.92), rgba(255, 255, 255, 0.85), rgba(229, 9, 20, 0.92), transparent);
+      transform: scaleX(0);
+      opacity: 0;
+      animation: beamSweep 1.15s 0.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    .splash-status {
+      margin-top: 22px;
+      font-size: 16px;
+      font-weight: 500;
+      letter-spacing: 0.4px;
+      color: rgba(245, 247, 250, 0.68);
+      min-height: 24px;
+      opacity: 0;
+      transition: opacity 0.4s ease;
+    }
+    .splash-status.visible {
+      opacity: 1;
+    }
+    @keyframes cinemaReveal {
+      from { opacity: 0; transform: translateY(10px) scale(0.97); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    @keyframes beamSweep {
+      0% { transform: scaleX(0); opacity: 0; }
+      35% { opacity: 1; }
+      100% { transform: scaleX(1); opacity: 0.85; }
     }
   </style>
-  <script>
-    window.location.replace('https://butaca7.onrender.com/tv');
-  </script>
 </head>
 <body>
-  <p>Cargando Butaca 7...</p>
+  <div id="stage" class="splash-stage">
+    <div class="splash-lockup">
+      <img class="splash-icon" src="icon.png" alt="Butaca 7" />
+      <div class="splash-wordmark">BUTACA<span>7</span></div>
+    </div>
+    <div class="splash-beam"></div>
+    <div id="status-line" class="splash-status">Conectando con tu sala...</div>
+  </div>
+
+  <script>
+    (function () {
+      var BASE = 'https://butaca7.onrender.com';
+      var TARGET = BASE + '/tv?no_splash=1';
+      var startedAt = Date.now();
+      var MIN_SPLASH_MS = 1850;
+      var redirected = false;
+      var statusEl = document.getElementById('status-line');
+      var stageEl = document.getElementById('stage');
+
+      setTimeout(function () {
+        if (!redirected && statusEl) {
+          statusEl.textContent = 'Despertando tu sala privada...';
+          statusEl.classList.add('visible');
+        }
+      }, 2400);
+
+      function goLive() {
+        if (redirected) return;
+        redirected = true;
+        var wait = Math.max(0, MIN_SPLASH_MS - (Date.now() - startedAt));
+        setTimeout(function () {
+          if (stageEl) stageEl.classList.add('leaving');
+          setTimeout(function () {
+            window.location.replace(TARGET);
+          }, 260);
+        }, wait);
+      }
+
+      function checkServer() {
+        if (redirected) return;
+        fetch(BASE + '/api/server-info?t=' + Date.now(), { cache: 'no-store' })
+          .then(function (res) {
+            if (!res.ok) throw new Error('status_' + res.status);
+            var ct = (res.headers.get('content-type') || '').toLowerCase();
+            if (ct.indexOf('application/json') === -1) throw new Error('waking_html');
+            return res.json();
+          })
+          .then(function (data) {
+            if (data && data.bootId) {
+              goLive();
+            } else {
+              setTimeout(checkServer, 1200);
+            }
+          })
+          .catch(function () {
+            setTimeout(checkServer, 1400);
+          });
+      }
+
+      checkServer();
+
+      // Safety fallback after 50s in case CORS/network checks hang while server already woke up
+      setTimeout(function () {
+        if (!redirected) window.location.replace(TARGET);
+      }, 50000);
+    })();
+  </script>
 </body>
 </html>

@@ -473,6 +473,79 @@
     #virtual-cursor.active { opacity: 1; }
     .player-overlay.hide-cursor { cursor: none; }
     .mobile-remote-btn { display: none; }
+    .tv-focus:focus, button:focus, select:focus, input:focus {
+      outline: 2px solid #e50914 !important;
+      outline-offset: 2px;
+      box-shadow: 0 0 0 4px rgba(229,9,20,0.35);
+    }
+    .card { position: relative; }
+    .card-remove-btn {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      z-index: 4;
+      background: rgba(8,9,13,0.86);
+      color: #fff;
+      border: 1px solid rgba(255,255,255,0.28);
+      border-radius: 999px;
+      padding: 4px 9px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .card-remove-btn:hover, .card-remove-btn:focus {
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+
+    /* Cinematic Intro Splash */
+    #intro-splash {
+      position: fixed;
+      inset: 0;
+      z-index: 99999;
+      background: radial-gradient(ellipse 70% 55% at 50% 28%, rgba(229,9,20,0.18) 0%, rgba(12,14,22,0.96) 55%, #050609 100%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      transition: opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.65s;
+      pointer-events: none;
+    }
+    #intro-splash.done {
+      opacity: 0;
+      visibility: hidden;
+    }
+    .splash-lockup {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      animation: splashRise 1.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    .splash-wordmark {
+      font-size: clamp(36px, 5vw, 60px);
+      font-weight: 800;
+      letter-spacing: 8px;
+      color: #f8fafc;
+      margin-top: 18px;
+      text-indent: 8px;
+    }
+    .splash-wordmark span { color: var(--accent); }
+    .splash-beam {
+      height: 2px;
+      width: 0;
+      margin-top: 14px;
+      background: linear-gradient(90deg, transparent, #e50914, #f8fafc, #e50914, transparent);
+      animation: splashBeam 1.2s 0.25s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    @keyframes splashRise {
+      0% { opacity: 0; transform: translateY(14px) scale(0.93); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    @keyframes splashBeam {
+      0% { width: 0; opacity: 0; }
+      100% { width: 210px; opacity: 0.95; }
+    }
+
     @media (max-width: 900px) {
       .topbar {
         position: relative;
@@ -494,6 +567,13 @@
   </style>
 </head>
 <body>
+  <div id="intro-splash">
+    <div class="splash-lockup">
+      <img src="/icon.svg" alt="Butaca 7" style="width:92px;height:92px;filter:drop-shadow(0 18px 36px rgba(229,9,20,0.35));" />
+      <div class="splash-wordmark">BUTACA<span>7</span></div>
+      <div class="splash-beam"></div>
+    </div>
+  </div>
   <div id="virtual-cursor"></div>
 
   <header class="topbar">
@@ -557,6 +637,7 @@
         </div>
         <div class="detail-actions">
           <button class="btn-play" id="detail-play">▶ Reproducir ahora</button>
+          <button class="btn-info" id="detail-remove-progress" style="display:none;">🗑 Quitar de vistas</button>
           <button class="btn-info" id="detail-close">Cerrar</button>
         </div>
       </div>
@@ -629,6 +710,16 @@
   </div>
 
   <script>
+    (function initSplash() {
+      const splash = document.getElementById('intro-splash');
+      if (!splash) return;
+      if (location.search.includes('no_splash=1')) { splash.remove(); return; }
+      setTimeout(() => {
+        splash.classList.add('done');
+        setTimeout(() => { try { splash.remove(); } catch {} }, 700);
+      }, 1900);
+    })();
+
     let roomId = localStorage.getItem('butaca7_room') || Math.random().toString(36).substring(2, 8).toUpperCase();
     localStorage.setItem('butaca7_room', roomId);
     let initialBootId = null;
@@ -967,13 +1058,30 @@
     let hlsTotalDuration = 0;
     let hlsSeekOffset = 0;
     let isSeekingSlider = false;
+    let pendingJumpTarget = null;
+    let jumpDebounceTimer = null;
+    let streamRequestSeq = 0;
+    let streamAbortController = null;
 
     function getAbsoluteTime() {
       return hlsSeekOffset + (video.currentTime || 0);
     }
 
+    function broadcastPlaybackState() {
+      if (!ws || ws.readyState !== 1) return;
+      const total = hlsTotalDuration || (isFinite(video.duration) ? Math.floor(video.duration) : 0);
+      ws.send(JSON.stringify({
+        type: 'PLAYBACK_STATE',
+        active: overlay.classList.contains('active'),
+        title: playerTitle.textContent || '',
+        currentTime: Math.floor(pendingJumpTarget !== null ? pendingJumpTarget : getAbsoluteTime()),
+        duration: total,
+        paused: Boolean(video.paused),
+      }));
+    }
+
     function updateSeekUI() {
-      if (isSeekingSlider) return;
+      if (isSeekingSlider || pendingJumpTarget !== null) return;
       const total = hlsTotalDuration || (isFinite(video.duration) ? Math.floor(video.duration) : 0);
       const cur = Math.floor(getAbsoluteTime());
       seekCurEl.textContent = formatTime(cur);
@@ -985,29 +1093,52 @@
     }
 
     video.addEventListener('timeupdate', updateSeekUI);
+    video.addEventListener('playing', broadcastPlaybackState);
+    video.addEventListener('pause', broadcastPlaybackState);
+    video.addEventListener('seeked', broadcastPlaybackState);
+    setInterval(() => {
+      if (overlay.classList.contains('active')) broadcastPlaybackState();
+    }, 1000);
 
     function jumpToAbsoluteSecond(targetSec) {
-      const target = Math.max(0, Math.floor(targetSec));
+      const total = hlsTotalDuration || (isFinite(video.duration) ? Math.floor(video.duration) : 0);
+      const maxTarget = total > 10 ? total - 2 : Infinity;
+      const target = Math.min(maxTarget, Math.max(0, Math.floor(targetSec)));
       const activeStream = currentStreams[currentStreamIdx];
       if (!activeStream) return;
 
       // If direct MP4 or already inside current HLS buffered window, seek natively
       if (isDirectMp4Playback && isFinite(video.duration) && target < video.duration - 2) {
         video.currentTime = target;
+        broadcastPlaybackState();
         return;
       }
       const relative = target - hlsSeekOffset;
       if (relative >= 0 && video.buffered.length > 0 && relative <= video.buffered.end(video.buffered.length - 1)) {
         video.currentTime = relative;
+        broadcastPlaybackState();
         return;
       }
       // Otherwise jump ffmpeg directly to target second via ?seek=
-      selectTorrentStream(activeStream, target, selectedAudioIdx);
+      selectTorrentStream(activeStream, target, selectedAudioIdx, true);
     }
 
     function jumpVideo(deltaSec) {
-      jumpToAbsoluteSecond(getAbsoluteTime() + deltaSec);
+      const base = pendingJumpTarget !== null ? pendingJumpTarget : getAbsoluteTime();
+      const total = hlsTotalDuration || (isFinite(video.duration) ? Math.floor(video.duration) : 0);
+      const maxTarget = total > 10 ? total - 2 : Infinity;
+      pendingJumpTarget = Math.min(maxTarget, Math.max(0, Math.floor(base + deltaSec)));
+      seekCurEl.textContent = formatTime(pendingJumpTarget);
+      if (total > 0) seekSlider.value = Math.min(total, pendingJumpTarget);
+      playerStatus.textContent = `Ir a ${formatTime(pendingJumpTarget)}...`;
+      playerStatus.classList.add('visible');
       showPlayerControls();
+      clearTimeout(jumpDebounceTimer);
+      jumpDebounceTimer = setTimeout(() => {
+        const target = pendingJumpTarget;
+        pendingJumpTarget = null;
+        if (target !== null) jumpToAbsoluteSecond(target);
+      }, 480);
     }
 
     seekSlider.addEventListener('input', () => {
@@ -1091,6 +1222,7 @@
           if (msg.count > 0 && qrModal.classList.contains('active')) {
             setTimeout(closeQrModal, 600);
           }
+          broadcastPlaybackState();
         } else if (msg.type === 'PLAY_MEDIA') {
           closeDetail();
           playMedia(msg.item);
@@ -1099,8 +1231,14 @@
         } else if (msg.type === 'TOGGLE_PLAY') {
           if (video.paused) video.play(); else video.pause();
           showPlayerControls();
+          broadcastPlaybackState();
         } else if (msg.type === 'SEEK') {
           jumpVideo(msg.seconds || 0);
+        } else if (msg.type === 'SEEK_TO') {
+          pendingJumpTarget = null;
+          clearTimeout(jumpDebounceTimer);
+          jumpToAbsoluteSecond(Number(msg.seconds || 0));
+          showPlayerControls();
         } else if (msg.type === 'TOGGLE_MUTE') {
           video.muted = !video.muted;
           showPlayerControls();
@@ -1151,78 +1289,183 @@
       return best;
     }
 
+    function findSpatialNext(dir, scopeEl = document) {
+      const selector = 'button:not([disabled]), select:not([disabled]), input:not([disabled]), .card[tabindex], .episode-item[tabindex]';
+      const candidates = [...scopeEl.querySelectorAll(selector)].filter((el) => {
+        if (el.offsetParent === null && getComputedStyle(el).position !== 'fixed') return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden';
+      });
+      if (!candidates.length) return null;
+      const cur = document.activeElement;
+      if (!cur || !candidates.includes(cur)) return candidates[0];
+      const cr = cur.getBoundingClientRect();
+      const cx = cr.left + cr.width / 2;
+      const cy = cr.top + cr.height / 2;
+      let best = null;
+      let bestScore = Infinity;
+      for (const el of candidates) {
+        if (el === cur) continue;
+        const r = el.getBoundingClientRect();
+        const ex = r.left + r.width / 2;
+        const ey = r.top + r.height / 2;
+        const dx = ex - cx;
+        const dy = ey - cy;
+        if (dir === 'ArrowRight' && dx <= 8) continue;
+        if (dir === 'ArrowLeft' && dx >= -8) continue;
+        if (dir === 'ArrowDown' && dy <= 8) continue;
+        if (dir === 'ArrowUp' && dy >= -8) continue;
+        const primary = (dir === 'ArrowLeft' || dir === 'ArrowRight') ? Math.abs(dx) : Math.abs(dy);
+        const cross = (dir === 'ArrowLeft' || dir === 'ArrowRight') ? Math.abs(dy) : Math.abs(dx);
+        const score = primary + cross * 2.4;
+        if (score < bestScore) { bestScore = score; best = el; }
+      }
+      return best;
+    }
+
     window.addEventListener('keydown', (e) => {
-      const tag = document.activeElement?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const activeEl = document.activeElement;
+      const tag = activeEl?.tagName;
+      if ((tag === 'INPUT' && activeEl.type !== 'range') || tag === 'TEXTAREA') {
+        if (e.key === 'ArrowDown' || e.key === 'Escape' || e.keyCode === 10009) {
+          activeEl.blur();
+          const first = findSpatialNext('ArrowDown');
+          if (first) first.focus();
+        }
+        return;
+      }
 
       const isBack = e.key === 'Escape' || e.keyCode === 10009 || e.key === 'XF86Back' || e.key === 'BrowserBack' || e.key === 'Backspace';
+      const isArrow = e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'ArrowDown';
+
       if (qrModal.classList.contains('active')) {
-        if (isBack) { e.preventDefault(); closeQrModal(); }
+        if (isBack) { e.preventDefault(); closeQrModal(); return; }
+        if (isArrow) {
+          e.preventDefault();
+          const n = findSpatialNext(e.key, qrModal);
+          if (n) n.focus();
+        } else if (e.key === 'Enter' && activeEl) { e.preventDefault(); activeEl.click(); }
         return;
       }
       if (debridModal.classList.contains('active')) {
-        if (isBack) { e.preventDefault(); debridModal.classList.remove('active'); }
+        if (isBack) { e.preventDefault(); debridModal.classList.remove('active'); return; }
+        if (isArrow) {
+          e.preventDefault();
+          const n = findSpatialNext(e.key, debridModal);
+          if (n) n.focus();
+        } else if (e.key === 'Enter' && activeEl?.tagName === 'BUTTON') { e.preventDefault(); activeEl.click(); }
         return;
       }
       if (overlay.classList.contains('active')) {
-        if (isBack) { e.preventDefault(); closePlayer(); }
-        else if (e.key === 'ArrowLeft') { e.preventDefault(); jumpVideo(-15); }
-        else if (e.key === 'ArrowRight') { e.preventDefault(); jumpVideo(15); }
-        else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-          showPlayerControls();
-          if (e.key === 'ArrowUp') document.getElementById('btn-close').focus();
-        }
-        else if (e.key === 'Enter' || e.key === ' ' || e.keyCode === 415 || e.keyCode === 10252) {
+        if (isBack) { e.preventDefault(); closePlayer(); return; }
+        const controlsVisible = !playerHeader.classList.contains('hidden');
+        if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
           e.preventDefault();
-          if (video.paused) video.play(); else video.pause();
-          showPlayerControls();
+          if (!controlsVisible) {
+            showPlayerControls();
+            document.getElementById('btn-close').focus();
+          } else {
+            showPlayerControls();
+            const n = findSpatialNext(e.key, overlay);
+            if (n) n.focus();
+          }
+          return;
+        }
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+          e.preventDefault();
+          if (controlsVisible && overlay.contains(activeEl) && activeEl !== overlay && activeEl !== video) {
+            showPlayerControls();
+            if (activeEl === seekSlider) {
+              jumpVideo(e.key === 'ArrowRight' ? 30 : -30);
+            } else {
+              const n = findSpatialNext(e.key, overlay);
+              if (n) n.focus();
+            }
+          } else {
+            jumpVideo(e.key === 'ArrowRight' ? 15 : -15);
+          }
+          return;
+        }
+        if (e.key === 'Enter' || e.key === ' ' || e.keyCode === 415 || e.keyCode === 10252) {
+          e.preventDefault();
+          if (controlsVisible && overlay.contains(activeEl) && activeEl?.tagName === 'BUTTON') {
+            activeEl.click();
+          } else {
+            if (video.paused) video.play(); else video.pause();
+            showPlayerControls();
+          }
         }
         return;
       }
 
       if (detailModal.classList.contains('active')) {
-        if (isBack) { e.preventDefault(); closeDetail(); }
+        if (isBack) { e.preventDefault(); closeDetail(); return; }
+        if (tag === 'SELECT' && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) return;
+        if (isArrow) {
+          e.preventDefault();
+          const n = findSpatialNext(e.key, detailModal);
+          if (n) { n.focus({ preventScroll: true }); n.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+          return;
+        }
+        if (e.key === 'Enter' && activeEl && activeEl.tagName !== 'SELECT') {
+          e.preventDefault();
+          activeEl.click();
+        }
         return;
       }
 
       if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-        const currentCard = document.activeElement?.classList?.contains('card') ? document.activeElement : null;
-        const carousel = currentCard?.closest('.carousel') || getTargetCarouselForRemote();
-        if (!carousel) return;
-        const cards = [...carousel.querySelectorAll('.card')].filter((c) => c.style.display !== 'none');
-        if (!cards.length) return;
-        e.preventDefault();
-        const idx = currentCard ? cards.indexOf(currentCard) : -1;
-        const nextIdx = e.key === 'ArrowRight'
-          ? Math.min(cards.length - 1, idx + 1)
-          : Math.max(0, idx <= 0 ? 0 : idx - 1);
-        const nextCard = cards[nextIdx];
-        if (nextCard) {
-          nextCard.focus({ preventScroll: true });
-          nextCard.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
-          if (e.key === 'ArrowRight' && nextIdx >= cards.length - 3) {
-            carousel._onNearEnd?.();
+        if (activeEl?.classList?.contains('card')) {
+          const carousel = activeEl.closest('.carousel');
+          const cards = [...carousel.querySelectorAll('.card')].filter((c) => c.style.display !== 'none');
+          const idx = cards.indexOf(activeEl);
+          const nextIdx = e.key === 'ArrowRight' ? Math.min(cards.length - 1, idx + 1) : Math.max(0, idx - 1);
+          const nextCard = cards[nextIdx];
+          if (nextCard && nextCard !== activeEl) {
+            e.preventDefault();
+            nextCard.focus({ preventScroll: true });
+            nextCard.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+            if (e.key === 'ArrowRight' && nextIdx >= cards.length - 3) carousel._onNearEnd?.();
+            return;
           }
         }
-      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        const rows = [...document.querySelectorAll('.category-row')];
-        if (!rows.length) return;
-        const curRow = document.activeElement?.closest?.('.category-row');
-        const idx = curRow ? rows.indexOf(curRow) : -1;
-        const targetIdx = e.key === 'ArrowDown'
-          ? Math.min(rows.length - 1, idx + 1)
-          : Math.max(0, idx <= 0 ? 0 : idx - 1);
-        const targetCard = [...rows[targetIdx].querySelectorAll('.card')].find((c) => c.style.display !== 'none');
-        if (targetCard) {
-          e.preventDefault();
-          targetCard.focus({ preventScroll: true });
-          targetCard.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'center' });
-        }
-      } else if (e.key === 'Enter' && document.activeElement?.classList?.contains('card')) {
         e.preventDefault();
-        document.activeElement.click();
+        const n = findSpatialNext(e.key, document);
+        if (n) { n.focus({ preventScroll: true }); n.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' }); }
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        const curRow = activeEl?.closest?.('.category-row');
+        if (curRow && activeEl?.classList?.contains('card')) {
+          const rows = [...document.querySelectorAll('.category-row')];
+          const idx = rows.indexOf(curRow);
+          if (e.key === 'ArrowDown' && idx + 1 < rows.length) {
+            const targetCard = [...rows[idx + 1].querySelectorAll('.card')].find((c) => c.style.display !== 'none');
+            if (targetCard) {
+              e.preventDefault();
+              targetCard.focus({ preventScroll: true });
+              targetCard.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'center' });
+              return;
+            }
+          } else if (e.key === 'ArrowUp' && idx > 0) {
+            const targetCard = [...rows[idx - 1].querySelectorAll('.card')].find((c) => c.style.display !== 'none');
+            if (targetCard) {
+              e.preventDefault();
+              targetCard.focus({ preventScroll: true });
+              targetCard.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'center' });
+              return;
+            }
+          }
+        }
+        e.preventDefault();
+        const n = findSpatialNext(e.key, document);
+        if (n) {
+          n.focus({ preventScroll: true });
+          n.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+        }
+      } else if (e.key === 'Enter' && activeEl && (activeEl.classList.contains('card') || activeEl.classList.contains('episode-item') || activeEl.tagName === 'BUTTON')) {
+        e.preventDefault();
+        activeEl.click();
       }
-    });
+    }, true);
 
     // Watch progress persistence (Continuar viendo)
     let activePlayMeta = null;
@@ -1231,14 +1474,31 @@
     function getProgressMap() {
       try { return JSON.parse(localStorage.getItem('butaca7_progress') || '{}'); } catch { return {}; }
     }
+    function removeProgress(id) {
+      if (!id) return;
+      const map = getProgressMap();
+      if (map[id]) {
+        delete map[id];
+        localStorage.setItem('butaca7_progress', JSON.stringify(map));
+        renderContinueWatching();
+      }
+    }
     function saveProgress(meta, currentTime, duration) {
       if (!meta || !meta.id || !currentTime || currentTime < 5) return;
+      const activeStream = currentStreams[currentStreamIdx];
+      // Auto-clear movies watched >= 95%
+      if (meta.item?.type !== 'series' && duration > 120 && currentTime / duration >= 0.95) {
+        removeProgress(meta.id);
+        return;
+      }
       const map = getProgressMap();
       map[meta.id] = {
         item: meta.item,
         season: meta.season || null,
         episode: meta.episode || null,
         episodeTitle: meta.episodeTitle || '',
+        streamInfoHash: activeStream?.infoHash || meta.resumeStreamHash || null,
+        audioIdx: selectedAudioIdx !== null ? selectedAudioIdx : (meta.resumeAudioIdx ?? null),
         currentTime: Math.floor(currentTime),
         duration: Math.floor(duration || 0),
         updatedAt: Date.now(),
@@ -1290,6 +1550,7 @@
 
       const saved = getProgressMap()[item.id];
       const detailPlayBtn = document.getElementById('detail-play');
+      const detailRemoveBtn = document.getElementById('detail-remove-progress');
       const epSection = document.getElementById('episodes-section');
       const seasonSelect = document.getElementById('season-select');
       const episodeList = document.getElementById('episode-list');
@@ -1298,17 +1559,28 @@
       seasonSelect.innerHTML = '';
       episodeList.innerHTML = '';
 
+      if (saved) {
+        detailRemoveBtn.style.display = 'inline-block';
+        detailRemoveBtn.onclick = () => {
+          removeProgress(item.id);
+          detailRemoveBtn.style.display = 'none';
+          detailPlayBtn.textContent = item.type === 'series' ? '▶ Ver T1 Cap.1' : '▶ Reproducir ahora';
+        };
+      } else {
+        detailRemoveBtn.style.display = 'none';
+      }
+
       if (saved && item.type === 'series' && saved.season && saved.episode) {
         detailPlayBtn.textContent = `▶ Continuar T${saved.season} Cap.${saved.episode} (${formatTime(saved.currentTime)})`;
         detailPlayBtn.onclick = () => {
           closeDetail();
-          playMedia(item, saved.season, saved.episode, saved.episodeTitle, saved.currentTime);
+          playMedia(item, saved.season, saved.episode, saved.episodeTitle, saved.currentTime, null, saved);
         };
       } else if (saved && saved.currentTime > 10) {
         detailPlayBtn.textContent = `▶ Continuar (${formatTime(saved.currentTime)})`;
         detailPlayBtn.onclick = () => {
           closeDetail();
-          playMedia(item, null, null, '', saved.currentTime);
+          playMedia(item, null, null, '', saved.currentTime, null, saved);
         };
       } else {
         detailPlayBtn.textContent = item.type === 'series' ? '▶ Ver T1 Cap.1' : '▶ Reproducir ahora';
@@ -1319,6 +1591,7 @@
       }
 
       detailModal.classList.add('active');
+      setTimeout(() => detailPlayBtn.focus({ preventScroll: true }), 50);
 
       // Real live P2P handshake verification before showing green badge
       const availEl = document.getElementById('detail-availability');
@@ -1366,7 +1639,8 @@
                 item.type === 'series' ? (saved?.episode || 1) : null,
                 saved?.episodeTitle || '',
                 saved?.currentTime || 0,
-                vData.debrid ? null : verifiedStreamForDetail
+                vData.debrid ? null : verifiedStreamForDetail,
+                saved || null
               );
             };
           } else {
@@ -1403,13 +1677,14 @@
                 const isLast = saved && saved.season === ep.season && saved.episode === ep.episode;
                 const row = document.createElement('div');
                 row.className = `episode-item${isLast ? ' active-ep' : ''}`;
+                row.tabIndex = 0;
                 row.innerHTML = `
                   <span><strong>Cap. ${ep.episode}:</strong> ${ep.title}</span>
                   <span class="ep-badge">${isLast ? `Visto hasta ${formatTime(saved.currentTime)}` : '▶ Ver'}</span>
                 `;
                 row.onclick = () => {
                   closeDetail();
-                  playMedia(item, ep.season, ep.episode, ep.title, isLast ? saved.currentTime : 0);
+                  playMedia(item, ep.season, ep.episode, ep.title, isLast ? saved.currentTime : 0, null, isLast ? saved : null);
                 };
                 episodeList.appendChild(row);
               });
@@ -1438,6 +1713,11 @@
     }
 
     async function selectTorrentStream(stream, seekSec = 0, audioIdx = null, preservePlaybackFlag = false) {
+      const mySeq = ++streamRequestSeq;
+      if (streamAbortController) {
+        try { streamAbortController.abort(); } catch {}
+      }
+      streamAbortController = new AbortController();
       destroyHls();
       video.pause();
       video.removeAttribute('src');
@@ -1465,12 +1745,16 @@
       const qs = `?${params.toString()}`;
 
       try {
-        const res = await fetch(`/api/prepare-stream/${encodeURIComponent(stream.infoHash)}${qs}`);
+        const res = await fetch(`/api/prepare-stream/${encodeURIComponent(stream.infoHash)}${qs}`, {
+          signal: streamAbortController.signal,
+        });
+        if (mySeq !== streamRequestSeq) return;
         if (!res.ok) {
           tryNextSource();
           return;
         }
         const data = await res.json();
+        if (mySeq !== streamRequestSeq) return;
         const tracks = Array.isArray(data.audioTracks) ? data.audioTracks : [];
         if (tracks.length > 1) {
           audioSelect.innerHTML = '';
@@ -1535,23 +1819,36 @@
         } else {
           tryNextSource();
         }
-      } catch {
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+        if (mySeq !== streamRequestSeq) return;
         tryNextSource();
       }
     }
 
-    async function playMedia(item, season = null, episode = null, episodeTitle = '', resumeAt = 0, preverifiedStream = null) {
+    async function playMedia(item, season = null, episode = null, episodeTitle = '', resumeAt = 0, preverifiedStream = null, resumeProgress = null) {
       clearTimeout(nextEpTimer);
+      clearTimeout(jumpDebounceTimer);
+      pendingJumpTarget = null;
       const epSuffix = season && episode ? ` • T${season} Cap.${episode}` : '';
       playerTitle.textContent = `${item.titleEs || item.title}${epSuffix}`;
       sourceButtons.innerHTML = '';
-      selectedAudioIdx = null;
+      selectedAudioIdx = resumeProgress?.audioIdx ?? null;
       audioSelect.style.display = 'none';
       audioSelect.innerHTML = '';
       subSelect.style.display = 'none';
       subSelect.innerHTML = '<option value="">💬 Subs: OFF</option>';
       applySubtitleTrack('');
-      activePlayMeta = { id: item.id, item, season, episode, episodeTitle, seasons: item._seasons || null };
+      activePlayMeta = {
+        id: item.id,
+        item,
+        season,
+        episode,
+        episodeTitle,
+        seasons: item._seasons || null,
+        resumeStreamHash: resumeProgress?.streamInfoHash || null,
+        resumeAudioIdx: resumeProgress?.audioIdx ?? null,
+      };
       updateNextEpisodeButton();
       pendingSeekTime = resumeAt || 0;
 
@@ -1575,6 +1872,7 @@
       playerStatus.classList.add('visible');
       overlay.classList.add('active');
       showPlayerControls();
+      broadcastPlaybackState();
 
       const streamTargetId = item.type === 'series' && season && episode
         ? `${item.id}:${season}:${episode}`
@@ -1588,7 +1886,7 @@
         btn.textContent = `${preverifiedStream.isSpanish ? '🇪🇸 ' : ''}Fuente Verificada`;
         sourceButtons.appendChild(btn);
         loadSubtitlesForPlay(item.type || 'movie', streamTargetId, !preverifiedStream.isSpanish);
-        selectTorrentStream(preverifiedStream, pendingSeekTime);
+        selectTorrentStream(preverifiedStream, pendingSeekTime, selectedAudioIdx);
         return;
       }
 
@@ -1602,11 +1900,16 @@
         }
 
         currentStreams = streams.slice(0, 6);
-        currentStreamIdx = 0;
+        let initialIdx = 0;
+        if (resumeProgress?.streamInfoHash) {
+          const matchedIdx = currentStreams.findIndex((s) => s.infoHash === resumeProgress.streamInfoHash);
+          if (matchedIdx >= 0) initialIdx = matchedIdx;
+        }
+        currentStreamIdx = initialIdx;
 
         currentStreams.forEach((s, index) => {
           const btn = document.createElement('button');
-          btn.className = `btn-source${index === 0 ? ' active' : ''}`;
+          btn.className = `btn-source${index === currentStreamIdx ? ' active' : ''}`;
           const tag = s.isSpanish ? '🇪🇸 ' : '';
           const fmt = s.isMp4 ? 'MP4' : 'MKV';
           btn.textContent = `${tag}Fuente ${index + 1} (${fmt})`;
@@ -1620,8 +1923,8 @@
           sourceButtons.appendChild(btn);
         });
 
-        loadSubtitlesForPlay(item.type || 'movie', streamTargetId, !currentStreams[0].isSpanish);
-        selectTorrentStream(currentStreams[0], pendingSeekTime);
+        loadSubtitlesForPlay(item.type || 'movie', streamTargetId, !currentStreams[currentStreamIdx].isSpanish);
+        selectTorrentStream(currentStreams[currentStreamIdx], pendingSeekTime, selectedAudioIdx);
       } catch {
         playerStatus.textContent = 'Error al consultar fuentes.';
       }
@@ -1629,6 +1932,9 @@
 
     function closePlayer() {
       clearTimeout(nextEpTimer);
+      clearTimeout(jumpDebounceTimer);
+      pendingJumpTarget = null;
+      if (streamAbortController) { try { streamAbortController.abort(); } catch {} }
       destroyHls();
       const absCur = getAbsoluteTime();
       if (activePlayMeta && absCur > 5) {
@@ -1643,6 +1949,7 @@
       video.load();
       playerStatus.classList.remove('visible');
       overlay.classList.remove('active');
+      broadcastPlaybackState();
       fetch(`/api/stop-torrent?session=${encodeURIComponent(roomId)}`, { method: 'POST' }).catch(() => {});
     }
 
@@ -1705,6 +2012,15 @@
 
       entries.forEach((entry) => {
         const card = createCard(entry.item);
+        const rmBtn = document.createElement('button');
+        rmBtn.className = 'card-remove-btn';
+        rmBtn.textContent = '✕ Quitar';
+        rmBtn.title = 'Retirar de Continuar viendo';
+        rmBtn.onclick = (ev) => {
+          ev.stopPropagation();
+          removeProgress(entry.item.id);
+        };
+        card.appendChild(rmBtn);
         const metaEl = card.querySelector('.card-meta');
         const epText = entry.season && entry.episode ? `T${entry.season} Cap.${entry.episode} • ` : '';
         metaEl.textContent = `${epText}${formatTime(entry.currentTime)}`;
@@ -1803,6 +2119,8 @@
     }
 
     const CATEGORIES = [
+      { label: 'Estrenos y Novedades', type: 'movie', custom: 'estrenos' },
+      { label: 'Series en Estreno', type: 'series', custom: 'estrenos' },
       { label: 'Tendencias en Butaca 7', type: 'movie', genre: '' },
       { label: 'Series Policiales y Crimen (Criminal Minds, CSI...)', type: 'series', genre: 'Crime' },
       { label: 'Películas Cristianas', type: 'movie', custom: 'cristianas' },
