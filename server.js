@@ -869,24 +869,73 @@ app.get('/api/catalog', async (req, res) => {
     } else if (custom === 'deportes') {
       if (skip === 0) {
         const sportMovies = await fetchCuratedMetas('movie', CURATED_SPORTS, 'Deportes');
-        const liveRedBull = {
-          id: 'live-redbull-tv',
+        const liveSports = [
+          {
+            id: 'live-bein-xtra-es',
+            title: 'beIN SPORTS XTRA en Español',
+            titleEs: '🔴 beIN SPORTS XTRA Español (En Vivo)',
+            overview: 'Canal deportivo gratuito en vivo 24/7 con fútbol internacional, resúmenes y programas en español.',
+            poster: 'https://images.unsplash.com/photo-1574629810360-7efbbe195018?w=600&q=80',
+            backdrop: 'https://images.unsplash.com/photo-1574629810360-7efbbe195018?w=1280&q=80',
+            liveUrl: 'https://dc1644a9jazgj.cloudfront.net/beIN_Sports_Xtra_Espanol.m3u8',
+          },
+          {
+            id: 'live-bicolor-pe',
+            title: 'Bicolor+ Perú (En Vivo)',
+            titleEs: '🔴 Bicolor+ Deportes Perú (En Vivo)',
+            overview: 'Señal abierta gratuita en vivo desde Perú con programación deportiva y fútbol nacional.',
+            poster: 'https://images.unsplash.com/photo-1518091043644-c1d4457512c6?w=600&q=80',
+            backdrop: 'https://images.unsplash.com/photo-1518091043644-c1d4457512c6?w=1280&q=80',
+            liveUrl: 'https://live-evg10.tv360.bitel.com.pe/bitel/bicolorfree_abr/playlist.m3u8',
+          },
+          {
+            id: 'live-showsport-ar',
+            title: 'Canal Showsport (En Vivo)',
+            titleEs: '🔴 Canal Showsport (En Vivo)',
+            overview: 'Canal deportivo en vivo en español con noticias, análisis y eventos deportivos.',
+            poster: 'https://images.unsplash.com/photo-1431324155629-1a6deb1dec8d?w=600&q=80',
+            backdrop: 'https://images.unsplash.com/photo-1431324155629-1a6deb1dec8d?w=1280&q=80',
+            liveUrl: 'https://livestream.lumpentv.com.ar/hls/lumpen.m3u8',
+          },
+          {
+            id: 'live-dtplay-bo',
+            title: 'DT Play Deportes (En Vivo)',
+            titleEs: '🔴 Deporte Total Play (En Vivo)',
+            overview: 'Señal deportiva en vivo en español con cobertura de fútbol sudamericano.',
+            poster: 'https://images.unsplash.com/photo-1522778119026-d647f0596c20?w=600&q=80',
+            backdrop: 'https://images.unsplash.com/photo-1522778119026-d647f0596c20?w=1280&q=80',
+            liveUrl: 'https://stmv1.deportetotal.com.bo/demo/demo/playlist.m3u8',
+          },
+          {
+            id: 'live-as3-sport',
+            title: 'AS3 Sport TV (En Vivo)',
+            titleEs: '🔴 AS3 Sport TV (En Vivo)',
+            overview: 'Canal deportivo en vivo en español en alta definición.',
+            poster: 'https://images.unsplash.com/photo-1461896836934-ffe607ba8211?w=600&q=80',
+            backdrop: 'https://images.unsplash.com/photo-1461896836934-ffe607ba8211?w=1280&q=80',
+            liveUrl: 'https://streamtv.as3sport.online:3394/hybrid/play.m3u8',
+          },
+          {
+            id: 'live-redbull-tv',
+            title: 'Red Bull TV (En Vivo)',
+            titleEs: '🔴 Red Bull TV • Deportes Extremos (En Vivo)',
+            overview: 'Transmisión oficial en vivo 24/7 de deportes extremos, automovilismo, ciclismo y eventos Red Bull.',
+            poster: 'https://upload.wikimedia.org/wikipedia/commons/thumb/3/3e/Red_Bull_TV_logo.svg/512px-Red_Bull_TV_logo.svg.png',
+            backdrop: 'https://images.unsplash.com/photo-1517649763962-0c623066013b?w=1280&q=80',
+            liveUrl: 'https://rbmn-live.akamaized.net/hls/live/590964/BoRB-AT/master.m3u8',
+          },
+        ].map((ch) => ({
+          ...ch,
           type: 'movie',
-          title: 'Red Bull TV (En Vivo)',
-          titleEs: '🔴 Red Bull TV • Deportes Extremos (En Vivo)',
           year: 'EN VIVO',
           duration: '24/7',
           category: 'Deportes',
           genre: 'Deportes • En Vivo',
           rating: 'HD',
           cast: [],
-          overview: 'Transmisión oficial en vivo 24/7 de deportes extremos, automovilismo, ciclismo y eventos Red Bull.',
-          poster: 'https://upload.wikimedia.org/wikipedia/commons/thumb/3/3e/Red_Bull_TV_logo.svg/512px-Red_Bull_TV_logo.svg.png',
-          backdrop: 'https://images.unsplash.com/photo-1517649763962-0c623066013b?w=1280&q=80',
           hasSpanish: true,
-          liveUrl: 'https://rbmn-live.akamaized.net/hls/live/590964/BoRB-AT/master.m3u8',
-        };
-        items = [liveRedBull, ...sportMovies];
+        }));
+        items = [...liveSports, ...sportMovies];
       }
     } else if (custom === 'novelas') {
       items = skip === 0 ? await fetchCuratedMetas('series', CURATED_NOVELAS, 'Novelas') : [];

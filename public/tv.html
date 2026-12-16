@@ -1214,7 +1214,7 @@
           opt.textContent = `💬 ${s.label}`;
           subSelect.appendChild(opt);
         });
-        subSelect.style.display = 'inline-block';
+        subSelect.style.display = 'none';
         if (preferAutoOn && subs[0]) {
           subSelect.value = subs[0].url;
           applySubtitleTrack(subs[0].url);
