@@ -1257,11 +1257,13 @@ app.get('/api/catalog', async (req, res) => {
 
     // Keep only titles with verified Spanish audio OR English + Spanish subtitles (cached 24h on Oracle)
     if (custom !== 'novelas' && custom !== 'deportes' && custom !== 'noticias' && items.length > 0) {
-      const liveItems = items.filter((x) => x.isLive);
+      const liveItems = items.filter((x) => x.isLive && !deadLiveChannels.has(x.id));
       const vodOnly = items.filter((x) => !x.isLive);
       const filteredVod = vodOnly.length > 0 ? await filterSpanishAudioItems(vodOnly, 36) : [];
       await enrichWithSpanishTitles(filteredVod);
       items = [...liveItems, ...filteredVod];
+    } else if (items.length > 0) {
+      items = items.filter((x) => !x.isLive || !deadLiveChannels.has(x.id));
     }
 
     const payload = { source: 'cinemeta', items };
@@ -2185,6 +2187,67 @@ setInterval(() => {
   });
 }, 25000);
 
+// Live-channel health monitor (runs every 6h, hides broken streams, optionally alerts via Telegram)
+const deadLiveChannels = new Set();
+let lastLiveHealth = { checkedAt: null, total: 0, okCount: 0, dead: [] };
+
+async function checkAllLiveChannels() {
+  try {
+    const selfOrigin = useTls ? `https://butaca7.duckdns.org:${PORT}` : `http://127.0.0.1:${PORT}`;
+    const cats = ['deportes', 'ciencia', 'noticias'];
+    const allLive = [];
+    for (const c of cats) {
+      try {
+        const r = await fetch(`${selfOrigin}/api/catalog?type=movie&custom=${c}&skip=0`);
+        const data = await r.json();
+        (data.items || []).filter((x) => x.isLive && x.liveUrl).forEach((x) => allLive.push(x));
+      } catch {}
+    }
+    const newlyDead = [];
+    const stillDead = [];
+    for (const ch of allLive) {
+      let ok = false;
+      try {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 6000);
+        const resp = await fetch(ch.liveUrl, { method: 'GET', signal: ctrl.signal });
+        clearTimeout(t);
+        ok = resp.ok;
+      } catch {}
+      if (!ok) {
+        if (!deadLiveChannels.has(ch.id)) newlyDead.push(ch);
+        deadLiveChannels.add(ch.id);
+        stillDead.push({ id: ch.id, title: ch.titleEs || ch.title, url: ch.liveUrl });
+      } else {
+        deadLiveChannels.delete(ch.id);
+      }
+    }
+    lastLiveHealth = {
+      checkedAt: new Date().toISOString(),
+      total: allLive.length,
+      okCount: allLive.length - stillDead.length,
+      dead: stillDead,
+    };
+    if (newlyDead.length > 0) {
+      console.warn('[live-health] Canales caídos:', newlyDead.map((c) => `${c.titleEs || c.title} (${c.liveUrl})`).join(', '));
+      const tgToken = process.env.TELEGRAM_BOT_TOKEN;
+      const tgChat = process.env.TELEGRAM_CHAT_ID;
+      if (tgToken && tgChat) {
+        const msg = `⚠️ Butaca 7 - Canales En Vivo caídos:\n` + newlyDead.map((c) => `• ${c.titleEs || c.title}`).join('\n');
+        fetch(`https://api.telegram.org/bot${tgToken}/sendMessage`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ chat_id: tgChat, text: msg }),
+        }).catch(() => {});
+      }
+    }
+  } catch {}
+}
+
+app.get('/api/live-health', (_req, res) => {
+  res.json(lastLiveHealth);
+});
+
 server.listen(PORT, () => {
   const proto = useTls ? 'https' : 'http';
   console.log(`Butaca 7 Server running at ${proto}://localhost:${PORT}`);
@@ -2208,4 +2271,6 @@ server.listen(PORT, () => {
   };
   setTimeout(warmAll, 3000);
   setInterval(warmAll, 12 * 3600 * 1000);
+  setTimeout(checkAllLiveChannels, 60 * 1000);
+  setInterval(checkAllLiveChannels, 6 * 3600 * 1000);
 });
