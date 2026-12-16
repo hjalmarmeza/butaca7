@@ -746,6 +746,30 @@ async function fetchCinemetaPages(targetType, targetGenre, offsets, catalogName 
   return merged;
 }
 
+async function filterSpanishAudioItems(items, maxItems = 24) {
+  const verified = [];
+  const BATCH = 12;
+  for (let i = 0; i < items.length && verified.length < maxItems; i += BATCH) {
+    const slice = items.slice(i, i + BATCH);
+    const checks = await Promise.all(
+      slice.map(async (item) => {
+        try {
+          const streams = await resolveStreamsForId(item.type, item.id, true);
+          if (streams.some((s) => s.isSpanish)) {
+            item.hasSpanish = true;
+            return item;
+          }
+        } catch {}
+        return null;
+      })
+    );
+    for (const hit of checks) {
+      if (hit && verified.length < maxItems) verified.push(hit);
+    }
+  }
+  return verified;
+}
+
 app.get('/api/catalog', async (req, res) => {
   const genre = req.query.genre ? String(req.query.genre) : '';
   const type = req.query.type === 'series' ? 'series' : 'movie';
@@ -804,9 +828,10 @@ app.get('/api/catalog', async (req, res) => {
       await enrichWithSpanishTitles(items);
     }
 
-    // Novelas are already pre-verified for TorBox; only pre-filter upfront in free P2P mode.
-    if (!hasDebrid() && items.length > 0) {
-      items = await filterPlayableItems(items);
+    // Keep only titles with verified Spanish-audio streams (cached 6h on Oracle)
+    if (custom !== 'novelas' && items.length > 0) {
+      items = await filterSpanishAudioItems(items, 24);
+      await enrichWithSpanishTitles(items);
     }
 
     const payload = { source: 'cinemeta', items };
