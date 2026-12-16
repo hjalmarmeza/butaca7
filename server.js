@@ -162,6 +162,35 @@ process.on('SIGTERM', () => { stopActiveTorrent(); process.exit(0); });
 const rooms = new Map();
 const catalogCache = new Map();
 const titleEsCache = new Map();
+const CATALOG_CACHE_FILE = path.join(__dirname, 'catalog-cache.json');
+
+try {
+  if (fs.existsSync(CATALOG_CACHE_FILE)) {
+    const saved = JSON.parse(fs.readFileSync(CATALOG_CACHE_FILE, 'utf8'));
+    const now = Date.now();
+    for (const [k, v] of Object.entries(saved || {})) {
+      if (v && v.expiresAt > now && v.payload?.items?.length) {
+        catalogCache.set(k, v);
+      }
+    }
+    console.log(`[Butaca 7] Loaded ${catalogCache.size} cached catalog categories from disk`);
+  }
+} catch {}
+
+let catalogSaveTimer = null;
+function persistCatalogCacheSoon() {
+  clearTimeout(catalogSaveTimer);
+  catalogSaveTimer = setTimeout(() => {
+    try {
+      const obj = {};
+      const now = Date.now();
+      for (const [k, v] of catalogCache.entries()) {
+        if (v && v.expiresAt > now) obj[k] = v;
+      }
+      fs.writeFileSync(CATALOG_CACHE_FILE, JSON.stringify(obj));
+    } catch {}
+  }, 1500);
+}
 
 // Curated, 100% verified IMDb IDs + Spanish titles for specialized categories
 const CURATED_CHRISTIAN = [
@@ -577,9 +606,11 @@ async function resolveStreamsForId(type, id, fastMode = false) {
       const seeds = parseSeeds(desc);
       const isCached = Boolean(s.url && /⚡|comet/i.test(`${s.name || ''} ${s.behaviorHints?.bingeGroup || ''}`));
       const label = `${(s.name || 'Stream').replace(/\n+/g, ' ')} • ${(filename || desc).slice(0, 65)}`;
+      const isSubbedOnly = /\b(vose|subtitulad[oa]s?|subt[ií]tulos?|sub\.?esp|subs?\.?esp)\b/i.test(`${desc} ${filename}`)
+        && !/\b(dual|latino|castellano)\b|español\s*audio/i.test(`${desc} ${filename}`);
       const cleanedAudioText = `${s.name || ''} ${desc} ${filename}`
         .replace(/\b(vose|subtitulad[oa]s?|subt[ií]tulos?|subs?)\s*[:.\-]?\s*(esp|spa|espa[ñn]ol|spanish|lat|latino)?/gi, ' ');
-      const isSpanish = /\b(lat|spa|esp)\b|latino|español|spanish|castellano|🇪🇸|🇲🇽|🇦🇷|🇨🇴/i.test(cleanedAudioText);
+      const isSpanish = !isSubbedOnly && /\b(lat|spa|esp)\b|latino|español|spanish|castellano|🇪🇸|🇲🇽|🇦🇷|🇨🇴/i.test(cleanedAudioText);
 
       if (s.url) {
         streamDirectUrlMap.set(infoHash, { url: s.url, filename: filename || 'video.mkv' });
@@ -746,9 +777,9 @@ async function fetchCinemetaPages(targetType, targetGenre, offsets, catalogName 
   return merged;
 }
 
-async function filterSpanishAudioItems(items, maxItems = 60) {
+async function filterSpanishAudioItems(items, maxItems = 36) {
   const verified = [];
-  const BATCH = 12;
+  const BATCH = 20;
   for (let i = 0; i < items.length && verified.length < maxItems; i += BATCH) {
     const slice = items.slice(i, i + BATCH);
     const checks = await Promise.all(
@@ -830,12 +861,15 @@ app.get('/api/catalog', async (req, res) => {
 
     // Keep only titles with verified Spanish-audio streams (cached 6h on Oracle)
     if (custom !== 'novelas' && items.length > 0) {
-      items = await filterSpanishAudioItems(items, 60);
+      items = await filterSpanishAudioItems(items, 36);
       await enrichWithSpanishTitles(items);
     }
 
     const payload = { source: 'cinemeta', items };
-    if (items.length > 0) catalogCache.set(cacheKey, { payload, expiresAt: Date.now() + 6 * 3600 * 1000 });
+    if (items.length > 0) {
+      catalogCache.set(cacheKey, { payload, expiresAt: Date.now() + 24 * 3600 * 1000 });
+      persistCatalogCacheSoon();
+    }
     return res.json(payload);
   } catch (err) {
     console.error('Cinemeta error:', err.message);
@@ -1246,7 +1280,7 @@ async function startHlsFromInput(inputSource, filename, seekSec = 0, explicitAud
     : ['-map', '0:v:0', '-map', '0:a:0?'];
 
   const videoArgs = needsH264
-    ? ['-c:v', 'libx264', '-threads', '2', '-preset', 'ultrafast', '-tune', 'zerolatency', '-crf', '24', '-pix_fmt', 'yuv420p', '-vf', "scale='min(1280,iw)':-2"]
+    ? ['-c:v', 'libx264', '-threads', '0', '-preset', 'ultrafast', '-tune', 'zerolatency', '-crf', '24', '-pix_fmt', 'yuv420p', '-vf', "scale='min(1280,iw)':-2"]
     : ['-c:v', 'copy'];
 
   const inputFlags = isUrl
@@ -1757,4 +1791,21 @@ server.listen(PORT, () => {
   console.log(`Butaca 7 Server running at ${proto}://localhost:${PORT}`);
   console.log(`TV Mode:     ${proto}://localhost:${PORT}/tv`);
   console.log(`Remote Mode: ${proto}://localhost:${PORT}/remote`);
+
+  // Background pre-warmer so all 16 categories stay warm 24/7 (<100ms on TV)
+  const warmCats = [
+    'type=movie&custom=estrenos', 'type=series&custom=estrenos', 'type=movie',
+    'type=series&genre=Crime', 'type=movie&custom=cristianas', 'type=series&custom=novelas',
+    'type=movie&custom=retro', 'type=series&custom=retro', 'type=series&custom=anime',
+    'type=movie&genre=Action', 'type=movie&genre=Crime', 'type=movie&genre=Horror',
+    'type=movie&genre=War', 'type=movie&genre=Drama', 'type=movie&genre=Sci-Fi', 'type=movie&genre=Comedy',
+  ];
+  const selfOrigin = useTls ? `https://butaca7.duckdns.org:${PORT}` : `http://127.0.0.1:${PORT}`;
+  const warmAll = async () => {
+    for (const qs of warmCats) {
+      try { await fetch(`${selfOrigin}/api/catalog?${qs}&skip=0`); } catch {}
+    }
+  };
+  setTimeout(warmAll, 3000);
+  setInterval(warmAll, 12 * 3600 * 1000);
 });
