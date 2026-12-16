@@ -2854,8 +2854,12 @@
         const clampedEnd = Math.min(endIdx, CATEGORIES.length);
         const tasks = CATEGORIES.slice(startIdx, clampedEnd).map(async (cat, offset) => {
           const catIdx = startIdx + offset;
-          const items = await fetchCategory(cat, 0);
-          return { ...cat, catIdx, items };
+          try {
+            const items = await fetchCategory(cat, 0);
+            return { ...cat, catIdx, items };
+          } catch {
+            return { ...cat, catIdx, items: [] };
+          }
         });
 
         for (const task of tasks) {
@@ -2950,6 +2954,8 @@
       });
 
       await loadCategoriesUntil(6);
+      setTimeout(() => loadCategoriesUntil(14), 300);
+      setTimeout(() => loadCategoriesUntil(CATEGORIES.length), 1200);
     }
 
     connectWS();
