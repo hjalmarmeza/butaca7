@@ -309,7 +309,20 @@ const CURATED_ANIME = [
   { id: 'tt13706018', titleEs: 'Spy x Family' },
 ];
 
-for (const list of [CURATED_CHRISTIAN, CURATED_NOVELAS, CURATED_RETRO_MOVIES, CURATED_RETRO_SERIES, CURATED_ANIME]) {
+const CURATED_SPORTS = [
+  { id: 'tt0075148', type: 'movie', titleEs: 'Rocky (1976)' },
+  { id: 'tt3076658', type: 'movie', titleEs: 'Creed: Corazón de campeón (2015)' },
+  { id: 'tt1979320', type: 'movie', titleEs: 'Rush: Pasión y gloria (2013)' },
+  { id: 'tt1950186', type: 'movie', titleEs: 'Contra lo imposible / Ford v Ferrari (2019)' },
+  { id: 'tt1210166', type: 'movie', titleEs: 'El juego de la fortuna / Moneyball (2011)' },
+  { id: 'tt0878804', type: 'movie', titleEs: 'Un sueño posible (2009)' },
+  { id: 'tt0497465', type: 'movie', titleEs: 'Gol! (2005)' },
+  { id: 'tt0087538', type: 'movie', titleEs: 'Karate Kid (1984)' },
+  { id: 'tt1424432', type: 'movie', titleEs: 'Senna (2010)' },
+  { id: 'tt0995868', type: 'movie', titleEs: 'Pelé: El nacimiento de una leyenda (2016)' },
+];
+
+for (const list of [CURATED_CHRISTIAN, CURATED_NOVELAS, CURATED_RETRO_MOVIES, CURATED_RETRO_SERIES, CURATED_ANIME, CURATED_SPORTS]) {
   for (const item of list) titleEsCache.set(item.id, item.titleEs);
 }
 
@@ -777,9 +790,28 @@ async function fetchCinemetaPages(targetType, targetGenre, offsets, catalogName 
   return merged;
 }
 
+const subsAvailCache = new Map();
+async function hasSpanishSubtitles(type, id) {
+  const key = `${type}|${id}`;
+  if (subsAvailCache.has(key)) return subsAvailCache.get(key);
+  try {
+    const r = await fetch(`https://opensubtitles-v3.strem.io/subtitles/${type === 'series' ? 'series' : 'movie'}/${encodeURIComponent(id)}.json`, {
+      signal: AbortSignal.timeout(3500),
+    });
+    if (!r.ok) { subsAvailCache.set(key, false); return false; }
+    const d = await r.json();
+    const ok = Array.isArray(d.subtitles) && d.subtitles.some((s) => s.url && /^(spa|es|spl|spn)$/i.test(String(s.lang || '').trim()));
+    subsAvailCache.set(key, ok);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 async function filterSpanishAudioItems(items, maxItems = 36) {
   const verified = [];
   const BATCH = 20;
+  const FOREIGN_ONLY_RE = /\b(ita|italian|rus|russian|vostfr|french|fra|ger|german|por|portuguese)\b/i;
   for (let i = 0; i < items.length && verified.length < maxItems; i += BATCH) {
     const slice = items.slice(i, i + BATCH);
     const checks = await Promise.all(
@@ -788,6 +820,12 @@ async function filterSpanishAudioItems(items, maxItems = 36) {
           const streams = await resolveStreamsForId(item.type, item.id, true);
           if (streams.some((s) => s.isSpanish)) {
             item.hasSpanish = true;
+            return item;
+          }
+          const hasEnglishCandidate = streams.some((s) => !FOREIGN_ONLY_RE.test(s.label || ''));
+          if (hasEnglishCandidate && await hasSpanishSubtitles(item.type, item.id)) {
+            item.hasSpanish = false;
+            item.hasSpanishSub = true;
             return item;
           }
         } catch {}
@@ -828,6 +866,28 @@ app.get('/api/catalog', async (req, res) => {
       await enrichWithSpanishTitles(items);
     } else if (custom === 'cristianas') {
       items = skip === 0 ? await fetchCuratedMetas('movie', CURATED_CHRISTIAN, 'Películas Cristianas') : [];
+    } else if (custom === 'deportes') {
+      if (skip === 0) {
+        const sportMovies = await fetchCuratedMetas('movie', CURATED_SPORTS, 'Deportes');
+        const liveRedBull = {
+          id: 'live-redbull-tv',
+          type: 'movie',
+          title: 'Red Bull TV (En Vivo)',
+          titleEs: '🔴 Red Bull TV • Deportes Extremos (En Vivo)',
+          year: 'EN VIVO',
+          duration: '24/7',
+          category: 'Deportes',
+          genre: 'Deportes • En Vivo',
+          rating: 'HD',
+          cast: [],
+          overview: 'Transmisión oficial en vivo 24/7 de deportes extremos, automovilismo, ciclismo y eventos Red Bull.',
+          poster: 'https://upload.wikimedia.org/wikipedia/commons/thumb/3/3e/Red_Bull_TV_logo.svg/512px-Red_Bull_TV_logo.svg.png',
+          backdrop: 'https://images.unsplash.com/photo-1517649763962-0c623066013b?w=1280&q=80',
+          hasSpanish: true,
+          liveUrl: 'https://rbmn-live.akamaized.net/hls/live/590964/BoRB-AT/master.m3u8',
+        };
+        items = [liveRedBull, ...sportMovies];
+      }
     } else if (custom === 'novelas') {
       items = skip === 0 ? await fetchCuratedMetas('series', CURATED_NOVELAS, 'Novelas') : [];
     } else if (custom === 'retro') {
@@ -852,15 +912,14 @@ app.get('/api/catalog', async (req, res) => {
       const seen = new Set(curated.map((x) => x.id));
       items = [...curated, ...extraItems.filter((x) => !seen.has(x.id))];
     } else {
-      // Pull 2 pages (~100 titles) per batch on initial load and loadMore
-      const offsets = [skip, skip + 50];
+      // Pull up to 4 pages (~200 titles) so smaller genres like Horror/Comedy reach ~30-36 verified titles
+      const offsets = [skip, skip + 50, skip + 100, skip + 150];
       const metas = await fetchCinemetaPages(type, genre, offsets);
       items = metas.map((m) => mapCinemetaItem({ ...m, type }, genre || 'Tendencias'));
-      await enrichWithSpanishTitles(items);
     }
 
-    // Keep only titles with verified Spanish-audio streams (cached 6h on Oracle)
-    if (custom !== 'novelas' && items.length > 0) {
+    // Keep only titles with verified Spanish audio OR English + Spanish subtitles (cached 24h on Oracle)
+    if (custom !== 'novelas' && custom !== 'deportes' && items.length > 0) {
       items = await filterSpanishAudioItems(items, 36);
       await enrichWithSpanishTitles(items);
     }

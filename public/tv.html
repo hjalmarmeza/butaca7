@@ -2266,6 +2266,26 @@
         ? `${item.id}:${season}:${episode}`
         : item.id;
 
+      if (item.liveUrl) {
+        currentStreams = [];
+        currentStreamIdx = 0;
+        const liveBtn = document.createElement('button');
+        liveBtn.className = 'btn-source active';
+        liveBtn.textContent = '🔴 Señal en Vivo (HD)';
+        sourceButtons.appendChild(liveBtn);
+        isDirectMp4Playback = false;
+        if (video.canPlayType('application/vnd.apple.mpegurl')) {
+          video.src = item.liveUrl;
+          video.play().catch(() => {});
+        } else if (window.Hls && Hls.isSupported()) {
+          hlsInstance = new Hls();
+          hlsInstance.loadSource(item.liveUrl);
+          hlsInstance.attachMedia(video);
+          hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => video.play().catch(() => {}));
+        }
+        return;
+      }
+
       if (preverifiedStream) {
         currentStreams = [preverifiedStream];
         currentStreamIdx = 0;
@@ -2331,6 +2351,12 @@
         };
 
         if (spaStreams.length === 0) {
+          const engStreams = streams.filter((s) => !/\b(ita|italian|rus|russian|vostfr|french|fra|ger|german|por|portuguese)\b/i.test(s.label || ''));
+          if (item.hasSpanishSub && engStreams.length > 0) {
+            startWithStreams(engStreams);
+            return;
+          }
+          showPlayerOrb(false);
           playerStatus.textContent = 'Este título no tiene fuentes con audio en español en TorBox.';
           playerStatus.classList.add('visible');
           sourceButtons.innerHTML = '';
@@ -2533,7 +2559,7 @@
       const origLine = esTitle.toLowerCase() !== item.title.toLowerCase()
         ? `<div class="card-title-orig">${item.title}</div>`
         : '';
-      const langBadge = item.hasSpanish ? ' • 🇪🇸' : '';
+      const langBadge = item.hasSpanish ? ' • 🇪🇸' : (item.hasSpanishSub ? ' • 💬 ES' : '');
       body.innerHTML = `
         <div class="card-title-es">${esTitle}</div>
         ${origLine}
@@ -2552,6 +2578,7 @@
       { label: 'Tendencias en Butaca 7', type: 'movie', genre: '' },
       { label: 'Series Policiales y Crimen (Criminal Minds, CSI...)', type: 'series', genre: 'Crime' },
       { label: 'Películas Cristianas', type: 'movie', custom: 'cristianas' },
+      { label: 'Deportes y Eventos', type: 'movie', custom: 'deportes' },
       { label: 'Novelas (Brasileras y Mexicanas)', type: 'series', custom: 'novelas' },
       { label: 'Películas Retro (Clásicos)', type: 'movie', custom: 'retro' },
       { label: 'Series Retro (Clásicos)', type: 'series', custom: 'retro' },
