@@ -320,9 +320,30 @@ const CURATED_SPORTS = [
   { id: 'tt0087538', type: 'movie', titleEs: 'Karate Kid (1984)' },
   { id: 'tt1424432', type: 'movie', titleEs: 'Senna (2010)' },
   { id: 'tt0995868', type: 'movie', titleEs: 'Pelé: El nacimiento de una leyenda (2016)' },
+  { id: 'tt0405159', type: 'movie', titleEs: 'Golpes del destino / Million Dollar Baby (2004)' },
+  { id: 'tt1291584', type: 'movie', titleEs: 'La última pelea / Warrior (2011)' },
+  { id: 'tt0352248', type: 'movie', titleEs: 'El luchador / Cinderella Man (2005)' },
+  { id: 'tt0116695', type: 'movie', titleEs: 'Jerry Maguire (1996)' },
+  { id: 'tt0081398', type: 'movie', titleEs: 'Toro salvaje (1980)' },
+  { id: 'tt0117705', type: 'movie', titleEs: 'Space Jam (1996)' },
+  { id: 'tt6333060', type: 'movie', titleEs: 'Ícaro (2017)' },
+  { id: 'tt7775622', type: 'movie', titleEs: 'Free Solo (2018)' },
+  { id: 'tt8420184', type: 'series', titleEs: 'El último baile / The Last Dance (2020)' },
+  { id: 'tt8289930', type: 'series', titleEs: 'Fórmula 1: Drive to Survive (2019)' },
 ];
 
-for (const list of [CURATED_CHRISTIAN, CURATED_NOVELAS, CURATED_RETRO_MOVIES, CURATED_RETRO_SERIES, CURATED_ANIME, CURATED_SPORTS]) {
+const CURATED_DOCUMENTARIES = [
+  { id: 'tt5491994', type: 'series', titleEs: 'Planeta Tierra II (2016)' },
+  { id: 'tt9253866', type: 'series', titleEs: 'Nuestro Planeta (2019)' },
+  { id: 'tt0795176', type: 'series', titleEs: 'Planeta Tierra (2006)' },
+  { id: 'tt2395695', type: 'series', titleEs: 'Cosmos: Una odisea del espacio-tiempo (2014)' },
+  { id: 'tt12888462', type: 'movie', titleEs: 'Mi maestro el pulpo (2020)' },
+  { id: 'tt11564570', type: 'movie', titleEs: 'El dilema de las redes sociales (2020)' },
+  { id: 'tt1645089', type: 'movie', titleEs: 'Trabajo confidencial / Inside Job (2010)' },
+  { id: 'tt4044364', type: 'movie', titleEs: 'Citizenfour (2014)' },
+];
+
+for (const list of [CURATED_CHRISTIAN, CURATED_NOVELAS, CURATED_RETRO_MOVIES, CURATED_RETRO_SERIES, CURATED_ANIME, CURATED_SPORTS, CURATED_DOCUMENTARIES]) {
   for (const item of list) titleEsCache.set(item.id, item.titleEs);
 }
 
@@ -871,42 +892,6 @@ app.get('/api/catalog', async (req, res) => {
         const sportMovies = await fetchCuratedMetas('movie', CURATED_SPORTS, 'Deportes');
         const liveSports = [
           {
-            id: 'live-bein-xtra-es',
-            title: 'beIN SPORTS XTRA en Español',
-            titleEs: '🔴 beIN SPORTS XTRA Español (En Vivo)',
-            overview: 'Canal deportivo gratuito en vivo 24/7 con fútbol internacional, resúmenes y programas en español.',
-            poster: 'https://images.unsplash.com/photo-1574629810360-7efbbe195018?w=600&q=80',
-            backdrop: 'https://images.unsplash.com/photo-1574629810360-7efbbe195018?w=1280&q=80',
-            liveUrl: 'https://dc1644a9jazgj.cloudfront.net/beIN_Sports_Xtra_Espanol.m3u8',
-          },
-          {
-            id: 'live-bicolor-pe',
-            title: 'Bicolor+ Perú (En Vivo)',
-            titleEs: '🔴 Bicolor+ Deportes Perú (En Vivo)',
-            overview: 'Señal abierta gratuita en vivo desde Perú con programación deportiva y fútbol nacional.',
-            poster: 'https://images.unsplash.com/photo-1518091043644-c1d4457512c6?w=600&q=80',
-            backdrop: 'https://images.unsplash.com/photo-1518091043644-c1d4457512c6?w=1280&q=80',
-            liveUrl: 'https://live-evg10.tv360.bitel.com.pe/bitel/bicolorfree_abr/playlist.m3u8',
-          },
-          {
-            id: 'live-showsport-ar',
-            title: 'Canal Showsport (En Vivo)',
-            titleEs: '🔴 Canal Showsport (En Vivo)',
-            overview: 'Canal deportivo en vivo en español con noticias, análisis y eventos deportivos.',
-            poster: 'https://images.unsplash.com/photo-1431324155629-1a6deb1dec8d?w=600&q=80',
-            backdrop: 'https://images.unsplash.com/photo-1431324155629-1a6deb1dec8d?w=1280&q=80',
-            liveUrl: 'https://livestream.lumpentv.com.ar/hls/lumpen.m3u8',
-          },
-          {
-            id: 'live-dtplay-bo',
-            title: 'DT Play Deportes (En Vivo)',
-            titleEs: '🔴 Deporte Total Play (En Vivo)',
-            overview: 'Señal deportiva en vivo en español con cobertura de fútbol sudamericano.',
-            poster: 'https://images.unsplash.com/photo-1522778119026-d647f0596c20?w=600&q=80',
-            backdrop: 'https://images.unsplash.com/photo-1522778119026-d647f0596c20?w=1280&q=80',
-            liveUrl: 'https://stmv1.deportetotal.com.bo/demo/demo/playlist.m3u8',
-          },
-          {
             id: 'live-as3-sport',
             title: 'AS3 Sport TV (En Vivo)',
             titleEs: '🔴 AS3 Sport TV (En Vivo)',
@@ -914,15 +899,6 @@ app.get('/api/catalog', async (req, res) => {
             poster: 'https://images.unsplash.com/photo-1461896836934-ffe607ba8211?w=600&q=80',
             backdrop: 'https://images.unsplash.com/photo-1461896836934-ffe607ba8211?w=1280&q=80',
             liveUrl: 'https://streamtv.as3sport.online:3394/hybrid/play.m3u8',
-          },
-          {
-            id: 'live-redbull-tv',
-            title: 'Red Bull TV (En Vivo)',
-            titleEs: '🔴 Red Bull TV • Deportes Extremos (En Vivo)',
-            overview: 'Transmisión oficial en vivo 24/7 de deportes extremos, automovilismo, ciclismo y eventos Red Bull.',
-            poster: 'https://upload.wikimedia.org/wikipedia/commons/thumb/3/3e/Red_Bull_TV_logo.svg/512px-Red_Bull_TV_logo.svg.png',
-            backdrop: 'https://images.unsplash.com/photo-1517649763962-0c623066013b?w=1280&q=80',
-            liveUrl: 'https://rbmn-live.akamaized.net/hls/live/590964/BoRB-AT/master.m3u8',
           },
         ].map((ch) => ({
           ...ch,
@@ -937,6 +913,13 @@ app.get('/api/catalog', async (req, res) => {
         }));
         items = [...liveSports, ...sportMovies];
       }
+    } else if (custom === 'documentales') {
+      const curated = skip === 0 ? await fetchCuratedMetas('movie', CURATED_DOCUMENTARIES, 'Documentales') : [];
+      const offsets = [skip, skip + 50, skip + 100];
+      const extraMetas = await fetchCinemetaPages('movie', 'Documentary', offsets);
+      const extraItems = extraMetas.map((m) => mapCinemetaItem({ ...m, type: 'movie' }, 'Documentales'));
+      const seen = new Set(curated.map((x) => x.id));
+      items = [...curated, ...extraItems.filter((x) => !seen.has(x.id))];
     } else if (custom === 'novelas') {
       items = skip === 0 ? await fetchCuratedMetas('series', CURATED_NOVELAS, 'Novelas') : [];
     } else if (custom === 'retro') {

@@ -870,7 +870,7 @@
         <button class="btn-close" id="btn-close">✕ Cerrar</button>
       </div>
     </div>
-    <div id="player-orb-loader" style="display:none;position:absolute;inset:0;z-index:4;align-items:center;justify-content:center;pointer-events:none;">
+    <div id="player-orb-loader" style="display:none;position:absolute;inset:0;z-index:4;background:#000;align-items:center;justify-content:center;pointer-events:none;">
       <div class="player-holo-orb" aria-hidden="true">
         <div class="player-holo-arc"></div>
         <div class="player-holo-arc b"></div>
@@ -1896,7 +1896,18 @@
       }
     });
 
+    let lastFocusedCatalogEl = null;
+    function restoreCatalogFocus() {
+      if (lastFocusedCatalogEl && document.body.contains(lastFocusedCatalogEl)) {
+        lastFocusedCatalogEl.focus({ preventScroll: true });
+        lastFocusedCatalogEl.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+      }
+    }
+
     async function openDetail(item) {
+      if (document.activeElement && document.activeElement !== document.body && !detailModal.contains(document.activeElement) && !overlay.contains(document.activeElement)) {
+        lastFocusedCatalogEl = document.activeElement;
+      }
       currentDetailItem = item;
       document.getElementById('detail-poster').src = item.poster;
       document.getElementById('detail-title').textContent = item.titleEs || item.title;
@@ -2100,6 +2111,7 @@
 
     function closeDetail() {
       detailModal.classList.remove('active');
+      restoreCatalogFocus();
     }
 
     async function selectTorrentStream(stream, seekSec = 0, audioIdx = null, preservePlaybackFlag = false) {
@@ -2395,6 +2407,7 @@
       overlay.classList.remove('active');
       broadcastPlaybackState();
       fetch(`/api/stop-torrent?session=${encodeURIComponent(roomId)}`, { method: 'POST' }).catch(() => {});
+      restoreCatalogFocus();
     }
 
     function buildCategoryRow(label, onNearEnd = null, extraBtn = null) {
@@ -2579,6 +2592,7 @@
       { label: 'Series Policiales y Crimen (Criminal Minds, CSI...)', type: 'series', genre: 'Crime' },
       { label: 'Películas Cristianas', type: 'movie', custom: 'cristianas' },
       { label: 'Deportes y Eventos', type: 'movie', custom: 'deportes' },
+      { label: 'Documentales', type: 'movie', custom: 'documentales' },
       { label: 'Novelas (Brasileras y Mexicanas)', type: 'series', custom: 'novelas' },
       { label: 'Películas Retro (Clásicos)', type: 'movie', custom: 'retro' },
       { label: 'Series Retro (Clásicos)', type: 'series', custom: 'retro' },
