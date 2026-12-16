@@ -1186,8 +1186,8 @@
         selectedAudioIdx = null;
         const buttons = document.querySelectorAll('#source-buttons .btn-source');
         buttons.forEach((b, idx) => b.classList.toggle('active', idx === currentStreamIdx));
-        playerStatus.textContent = `Fuente anterior sin respuesta. Probando Fuente ${currentStreamIdx + 1}...`;
-        playerStatus.classList.add('visible');
+        playerStatus.classList.remove('visible');
+        showPlayerOrb(true);
         selectTorrentStream(currentStreams[currentStreamIdx]);
       } else {
         playerStatus.textContent = 'No se pudo iniciar la reproducción en ninguna fuente disponible.';
@@ -1253,10 +1253,13 @@
         }
       }, 1400);
     });
+    const showPlayerOrb = (visible = true) => {
+      const orb = document.getElementById('player-orb-loader');
+      if (orb) orb.style.display = visible ? 'flex' : 'none';
+    };
     const hidePlayerOrb = () => {
       clearTimeout(waitingTimer);
-      const orb = document.getElementById('player-orb-loader');
-      if (orb) orb.style.display = 'none';
+      showPlayerOrb(false);
     };
     video.addEventListener('playing', hidePlayerOrb);
     video.addEventListener('canplay', hidePlayerOrb);
@@ -2059,11 +2062,8 @@
         audioSelect.style.display = 'none';
         audioSelect.innerHTML = '';
       }
-      const noEspNotice = stream && !stream.isSpanish ? 'Sin audio español en esta fuente — ' : '';
-      playerStatus.textContent = seekSec > 0
-        ? `Saltando a ${formatTime(seekSec)}...`
-        : `${noEspNotice}preparando video en alta velocidad...`;
-      playerStatus.classList.add('visible');
+      playerStatus.classList.remove('visible');
+      showPlayerOrb(true);
 
       const params = new URLSearchParams();
       params.set('session', roomId);
@@ -2196,8 +2196,8 @@
       video.pause();
       video.removeAttribute('src');
       video.load();
-      playerStatus.textContent = preverifiedStream ? 'Iniciando video verificado...' : 'Buscando fuentes en español...';
-      playerStatus.classList.add('visible');
+      playerStatus.classList.remove('visible');
+      showPlayerOrb(true);
       overlay.classList.add('active');
       showPlayerControls();
       broadcastPlaybackState();
@@ -2223,7 +2223,9 @@
         const data = await res.json();
         const streams = data.streams || [];
         if (streams.length === 0) {
+          showPlayerOrb(false);
           playerStatus.textContent = 'No se encontraron fuentes disponibles para este título.';
+          playerStatus.classList.add('visible');
           return;
         }
 
