@@ -804,11 +804,18 @@
       <div class="player-controls">
         <div id="source-buttons" style="display:flex;gap:8px;flex-wrap:wrap;"></div>
         <select id="audio-track-select" class="season-select" style="display:none;margin-bottom:0;max-width:200px;" title="Cambiar pista de audio"></select>
-        <select id="sub-track-select" class="season-select" style="display:none;margin-bottom:0;max-width:190px;" title="Subtítulos en español"></select>
+        <select id="sub-track-select" class="season-select" style="display:none !important;" title="Subtítulos en español"></select>
         <button class="btn-source active" id="btn-next-episode" style="display:none;">⏭ Sig. Cap.</button>
-        <button class="btn-source" id="btn-video-fit" title="Ajustar zoom de pantalla">🖼 Normal</button>
-        <button class="btn-source" id="btn-player-qr" title="Mostrar QR del mando">📱 Mando</button>
+        <button class="btn-source" id="btn-video-fit" style="display:none;" title="Ajustar zoom de pantalla">🖼 Normal</button>
+        <button class="btn-source" id="btn-player-qr" style="display:none;" title="Mostrar QR del mando">📱 Mando</button>
         <button class="btn-close" id="btn-close">✕ Cerrar</button>
+      </div>
+    </div>
+    <div id="player-orb-loader" style="display:none;position:absolute;inset:0;z-index:4;align-items:center;justify-content:center;pointer-events:none;">
+      <div class="magic-orb" style="margin-top:0;width:54px;height:54px;">
+        <div class="magic-orb-ring"></div>
+        <div class="magic-orb-ring inner"></div>
+        <div class="magic-orb-core"></div>
       </div>
     </div>
     <div class="player-status" id="player-status">Buscando fuentes en español...</div>
@@ -1241,11 +1248,19 @@
       if (!video.src) return;
       waitingTimer = setTimeout(() => {
         if (video.src && video.readyState < 3 && !video.paused) {
-          playerStatus.textContent = 'Cargando video (buffering)...';
-          playerStatus.classList.add('visible');
+          const orb = document.getElementById('player-orb-loader');
+          if (orb) orb.style.display = 'flex';
         }
-      }, 1200);
+      }, 1400);
     });
+    const hidePlayerOrb = () => {
+      clearTimeout(waitingTimer);
+      const orb = document.getElementById('player-orb-loader');
+      if (orb) orb.style.display = 'none';
+    };
+    video.addEventListener('playing', hidePlayerOrb);
+    video.addEventListener('canplay', hidePlayerOrb);
+    video.addEventListener('pause', hidePlayerOrb);
     video.addEventListener('error', () => {
       if (!video.src) return;
       if (hasPlaybackStarted) {
