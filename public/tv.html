@@ -2840,54 +2840,59 @@
       heroPool = [];
       heroSlides = [];
       let heroInitialized = false;
+      let nextCatToLoad = 0;
+      let catLoadPromise = Promise.resolve();
 
-      // Load categories progressively (3 at a time)
-      for (let i = 0; i < CATEGORIES.length; i += 3) {
-        const batch = CATEGORIES.slice(i, i + 3);
-        const results = await Promise.all(
-          batch.map(async (cat) => ({
-            ...cat,
-            items: await fetchCategory(cat, 0),
-          }))
-        );
+      async function loadCategoryBatch(startIdx, endIdx) {
+        const clampedEnd = Math.min(endIdx, CATEGORIES.length);
+        for (let i = startIdx; i < clampedEnd; i += 3) {
+          const batchEnd = Math.min(i + 3, clampedEnd);
+          const batch = CATEGORIES.slice(i, batchEnd).map((cat, offset) => ({ cat, catIdx: i + offset }));
+          const results = await Promise.all(
+            batch.map(async ({ cat, catIdx }) => ({
+              ...cat,
+              catIdx,
+              items: await fetchCategory(cat, 0),
+            }))
+          );
 
-        const poolSeen = new Set(heroPool.map((x) => x.id));
-        results.forEach((r) => {
-          syncContinueWatchingTitles(r.items);
-          if (heroPool.length < 24) {
-            (r.items || []).slice(0, 8).forEach((m) => {
-              if (!poolSeen.has(m.id) && (m.backdrop || m.poster)) {
-                poolSeen.add(m.id);
-                heroPool.push(m);
-              }
-            });
-          }
-        });
-
-        if (!heroInitialized && heroPool.length > 0) {
-          heroInitialized = true;
-          pickFreshHeroSlides();
-          focusInitialHero();
-        }
-
-        results.forEach((cat) => {
-
-          const uniqueItems = cat.items.filter((item) => {
-            if (globalSeen.has(item.id)) return false;
-            globalSeen.add(item.id);
-            return true;
+          const poolSeen = new Set(heroPool.map((x) => x.id));
+          results.forEach((r) => {
+            syncContinueWatchingTitles(r.items);
+            if (heroPool.length < 24) {
+              (r.items || []).slice(0, 8).forEach((m) => {
+                if (!poolSeen.has(m.id) && (m.backdrop || m.poster)) {
+                  poolSeen.add(m.id);
+                  heroPool.push(m);
+                }
+              });
+            }
           });
-          if (!uniqueItems.length) return;
 
-          let currentSkip = 100;
-          let isLoadingMore = false;
+          if (!heroInitialized && heroPool.length > 0) {
+            heroInitialized = true;
+            pickFreshHeroSlides();
+            focusInitialHero();
+          }
 
-          const btnMore = document.createElement('button');
-          btnMore.className = 'btn-more';
-          btnMore.textContent = '+ Cargar más';
+          results.forEach((cat) => {
+            const uniqueItems = cat.items.filter((item) => {
+              if (globalSeen.has(item.id)) return false;
+              globalSeen.add(item.id);
+              return true;
+            });
+            if (!uniqueItems.length) return;
 
-          const { row, carousel } = buildCategoryRow(cat.label, () => loadMore(false), btnMore);
-          uniqueItems.forEach((item) => carousel.appendChild(createCard(item)));
+            let currentSkip = 100;
+            let isLoadingMore = false;
+
+            const btnMore = document.createElement('button');
+            btnMore.className = 'btn-more';
+            btnMore.textContent = '+ Cargar más';
+
+            const { row, carousel } = buildCategoryRow(cat.label, () => loadMore(false), btnMore);
+            row.dataset.catIndex = String(cat.catIdx);
+            uniqueItems.forEach((item) => carousel.appendChild(createCard(item)));
 
           async function loadMore(advanceView = true) {
             if (isLoadingMore || currentSkip >= 400) return;
@@ -2922,7 +2927,28 @@
           wrap.appendChild(row);
         });
         applyUnavailableVisibility();
+        }
       }
+
+      function loadCategoriesUntil(targetEnd) {
+        const clamped = Math.min(targetEnd, CATEGORIES.length);
+        if (clamped <= nextCatToLoad) return catLoadPromise;
+        const start = nextCatToLoad;
+        nextCatToLoad = clamped;
+        catLoadPromise = catLoadPromise.then(() => loadCategoryBatch(start, clamped));
+        return catLoadPromise;
+      }
+
+      wrap.addEventListener('focusin', (e) => {
+        const rowBlock = e.target.closest('.row-block[data-cat-index]');
+        if (!rowBlock) return;
+        const idx = Number(rowBlock.dataset.catIndex);
+        if (idx >= 3) loadCategoriesUntil(12);
+        if (idx >= 9) loadCategoriesUntil(18);
+        if (idx >= 16) loadCategoriesUntil(CATEGORIES.length);
+      });
+
+      await loadCategoriesUntil(6);
     }
 
     connectWS();
