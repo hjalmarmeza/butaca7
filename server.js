@@ -1256,9 +1256,12 @@ app.get('/api/catalog', async (req, res) => {
     }
 
     // Keep only titles with verified Spanish audio OR English + Spanish subtitles (cached 24h on Oracle)
-    if (custom !== 'novelas' && custom !== 'deportes' && items.length > 0) {
-      items = await filterSpanishAudioItems(items, 36);
-      await enrichWithSpanishTitles(items);
+    if (custom !== 'novelas' && custom !== 'deportes' && custom !== 'noticias' && items.length > 0) {
+      const liveItems = items.filter((x) => x.isLive);
+      const vodOnly = items.filter((x) => !x.isLive);
+      const filteredVod = vodOnly.length > 0 ? await filterSpanishAudioItems(vodOnly, 36) : [];
+      await enrichWithSpanishTitles(filteredVod);
+      items = [...liveItems, ...filteredVod];
     }
 
     const payload = { source: 'cinemeta', items };
