@@ -2333,7 +2333,7 @@ server.listen(PORT, () => {
     'type=movie&custom=retro', 'type=series&custom=retro', 'type=series&custom=anime',
     'type=movie&genre=Action', 'type=movie&genre=Crime', 'type=movie&genre=Horror',
     'type=movie&genre=War', 'type=movie&genre=Drama', 'type=movie&genre=Sci-Fi', 'type=movie&genre=Comedy',
-    'type=movie&genre=Family', 'type=movie&genre=Mystery', 'type=movie&custom=deportes', 'type=movie&custom=documentales', 'type=movie&custom=ciencia', 'type=movie&custom=noticias',
+    'type=movie&genre=Family', 'type=movie&genre=Mystery', 'type=movie&genre=Adventure', 'type=movie&genre=History', 'type=movie&genre=Music', 'type=movie&genre=Romance', 'type=movie&custom=deportes', 'type=movie&custom=documentales', 'type=movie&custom=ciencia', 'type=movie&custom=noticias',
   ];
   const selfOrigin = useTls ? `https://butaca7.duckdns.org:${PORT}` : `http://127.0.0.1:${PORT}`;
   const warmAll = async () => {
