@@ -111,6 +111,66 @@
     @keyframes tiltA { 0% { transform: rotateX(58deg) rotateY(15deg) rotateZ(0deg); } 100% { transform: rotateX(58deg) rotateY(15deg) rotateZ(360deg); } }
     @keyframes tiltB { 0% { transform: rotateX(-52deg) rotateY(32deg) rotateZ(360deg); } 100% { transform: rotateX(-52deg) rotateY(32deg) rotateZ(0deg); } }
     @keyframes tiltC { 0% { transform: rotateX(24deg) rotateY(-58deg) rotateZ(0deg); } 100% { transform: rotateX(24deg) rotateY(-58deg) rotateZ(360deg); } }
+
+    /* #7 Eclipse Solar */
+    .orb-7 {
+      width: 78px; height: 78px; border-radius: 50%; background: #050609;
+      box-shadow: 0 0 28px 6px rgba(229,9,20,0.85), 0 0 60px 14px rgba(251,146,60,0.35), inset 0 0 14px rgba(255,255,255,0.6);
+      animation: breathe 2.4s ease-in-out infinite;
+    }
+
+    /* #8 Galaxia Espiral */
+    .orb-8 {
+      width: 84px; height: 84px; border-radius: 50%; position: relative; overflow: hidden;
+      background: conic-gradient(from 0deg, transparent, #38bdf8, transparent 40%, #e50914, transparent 85%);
+      animation: spin 1.6s linear infinite;
+      box-shadow: 0 0 24px rgba(56,189,248,0.4);
+    }
+    .orb-8::after { content: ""; position: absolute; inset: 12px; border-radius: 50%; background: #0d1018; }
+
+    /* #9 Neón Cibernético */
+    .orb-9 {
+      width: 76px; height: 76px; border-radius: 50%; position: relative;
+      border: 3px solid #22d3ee;
+      box-shadow: 0 0 18px #22d3ee, inset 0 0 18px #e50914;
+      animation: neonPulse 1.8s ease-in-out infinite;
+    }
+    @keyframes neonPulse {
+      0%,100% { transform: scale(0.9); box-shadow: 0 0 14px #22d3ee, inset 0 0 12px #e50914; }
+      50% { transform: scale(1.08); box-shadow: 0 0 30px #22d3ee, inset 0 0 26px #e50914; }
+    }
+
+    /* #10 Prisma Diamante */
+    .orb-10 {
+      width: 58px; height: 58px; position: relative;
+      background: linear-gradient(135deg, #fff 0%, #38bdf8 45%, #e50914 100%);
+      box-shadow: 0 0 26px rgba(56,189,248,0.6);
+      animation: diamondSpin 3s ease-in-out infinite;
+    }
+    @keyframes diamondSpin {
+      0%,100% { transform: rotate(45deg) scale(0.9); border-radius: 14px; }
+      50% { transform: rotate(225deg) scale(1.06); border-radius: 50%; }
+    }
+
+    /* #11 Constelación (3 satélites) */
+    .orb-11 { width: 82px; height: 82px; position: relative; animation: spin 3.2s linear infinite; }
+    .orb-11 span { position: absolute; width: 14px; height: 14px; border-radius: 50%; }
+    .orb-11 span:nth-child(1) { top: 0; left: 34px; background: #fff; box-shadow: 0 0 16px #fff; }
+    .orb-11 span:nth-child(2) { bottom: 10px; left: 8px; background: #e50914; box-shadow: 0 0 16px #e50914; }
+    .orb-11 span:nth-child(3) { bottom: 10px; right: 8px; background: #38bdf8; box-shadow: 0 0 16px #38bdf8; }
+
+    /* #12 Esfera Esmeralda */
+    .orb-12 {
+      width: 82px; height: 82px; border-radius: 50%; position: relative; overflow: hidden;
+      background: #061812;
+      box-shadow: 0 0 30px rgba(52,211,153,0.45), inset 0 0 16px rgba(255,255,255,0.2);
+    }
+    .orb-12::before {
+      content: ""; position: absolute; inset: -30%; border-radius: 40%;
+      background: conic-gradient(from 0deg, #10b981, #38bdf8, #a7f3d0, #059669, #10b981);
+      filter: blur(10px);
+      animation: spin 3.6s linear infinite;
+    }
   </style>
 </head>
 <body>
@@ -123,6 +183,12 @@
     <div class="card"><div class="stage"><div class="orb-4"><div class="wave"></div><div class="wave w2"></div><div class="dot"></div></div></div><div class="label">#4 Pulso de Cine</div><div class="desc">Ondas expansivas en rojo Butaca 7 y blanco limpio desde el centro.</div></div>
     <div class="card"><div class="stage"><div class="orb-5"></div></div><div class="label">#5 Esfera Dorada</div><div class="desc">Esfera cálida brillante estilo proyector dorado clásico.</div></div>
     <div class="card"><div class="stage"><div class="orb-6"><div class="r1"></div><div class="r2"></div><div class="c"></div></div></div><div class="label">#6 Órbita Minimal</div><div class="desc">Dos anillos finos limpios en blanco y rojo carmesí.</div></div>
+    <div class="card"><div class="stage"><div class="orb-7"></div></div><div class="label">#7 Eclipse Solar</div><div class="desc">Núcleo oscuro con corona de fuego rojo y naranja brillante.</div></div>
+    <div class="card"><div class="stage"><div class="orb-8"></div></div><div class="label">#8 Galaxia Espiral</div><div class="desc">Aro luminoso en espiral cian y rojo girando rápido.</div></div>
+    <div class="card"><div class="stage"><div class="orb-9"></div></div><div class="label">#9 Neón Cibernético</div><div class="desc">Anillo futurista con brillo neón cian y rojo interno.</div></div>
+    <div class="card"><div class="stage"><div class="orb-10"></div></div><div class="label">#10 Prisma Diamante</div><div class="desc">Forma geométrica que se transforma suavemente en esfera.</div></div>
+    <div class="card"><div class="stage"><div class="orb-11"><span></span><span></span><span></span></div></div><div class="label">#11 Constelación</div><div class="desc">Tres puntos de luz orbitando en triángulo limpio.</div></div>
+    <div class="card"><div class="stage"><div class="orb-12"></div></div><div class="label">#12 Esfera Esmeralda</div><div class="desc">Plasma líquido en tonos verde esmeralda y turquesa.</div></div>
   </div>
 </body>
 </html>
