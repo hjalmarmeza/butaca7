@@ -2290,11 +2290,41 @@ async function checkNewEstrenosDigest() {
   } catch {}
 }
 
+async function checkTorboxRenewalAlert() {
+  try {
+    const tgToken = process.env.TELEGRAM_BOT_TOKEN;
+    const tgChat = process.env.TELEGRAM_CHAT_ID;
+    if (!tgToken || !tgChat) return;
+    const renewalStr = process.env.TORBOX_RENEWAL_DATE || '2027-12-14';
+    const diffDays = Math.ceil((new Date(renewalStr).getTime() - Date.now()) / (24 * 3600 * 1000));
+    if ([7, 3, 1, 0].includes(diffDays)) {
+      const msg = diffDays === 0
+        ? `🚨 Hoy vence tu plan anual de TorBox (${renewalStr}). Renuévalo para evitar cortes.`
+        : `⏰ Recordatorio Butaca 7: Faltan ${diffDays} día(s) para renovar TorBox (${renewalStr}).`;
+      await fetch(`https://api.telegram.org/bot${tgToken}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chat_id: tgChat, text: msg }),
+      }).catch(() => {});
+    }
+  } catch {}
+}
+
 server.listen(PORT, () => {
   const proto = useTls ? 'https' : 'http';
   console.log(`Butaca 7 Server running at ${proto}://localhost:${PORT}`);
   console.log(`TV Mode:     ${proto}://localhost:${PORT}/tv`);
   console.log(`Remote Mode: ${proto}://localhost:${PORT}/remote`);
+
+  const tgToken = process.env.TELEGRAM_BOT_TOKEN;
+  const tgChat = process.env.TELEGRAM_CHAT_ID;
+  if (tgToken && tgChat) {
+    fetch(`https://api.telegram.org/bot${tgToken}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: tgChat, text: '🔄 Butaca 7: servidor iniciado/reiniciado en Oracle.' }),
+    }).catch(() => {});
+  }
 
   // Background pre-warmer so all 16 categories stay warm 24/7 (<100ms on TV)
   const warmCats = [
@@ -2317,4 +2347,6 @@ server.listen(PORT, () => {
   setInterval(checkAllLiveChannels, 6 * 3600 * 1000);
   setTimeout(checkNewEstrenosDigest, 90 * 1000);
   setInterval(checkNewEstrenosDigest, 24 * 3600 * 1000);
+  setTimeout(checkTorboxRenewalAlert, 120 * 1000);
+  setInterval(checkTorboxRenewalAlert, 24 * 3600 * 1000);
 });

@@ -1226,6 +1226,9 @@
       const val = Number(audioSelect.value);
       if (Number.isNaN(val)) return;
       selectedAudioIdx = val;
+      try {
+        if (currentMedia?.id) localStorage.setItem(`butaca7_pref_audio_${currentMedia.id}`, String(val));
+      } catch {}
       const activeStream = currentStreams[currentStreamIdx];
       if (activeStream) {
         selectTorrentStream(activeStream, Math.floor(getAbsoluteTime()), selectedAudioIdx);
