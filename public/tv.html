@@ -1070,10 +1070,14 @@
       track.src = url;
       track.default = true;
       video.appendChild(track);
-      track.addEventListener('load', () => {
-        if (video.textTracks[0]) video.textTracks[0].mode = 'showing';
-      });
-      if (video.textTracks[0]) video.textTracks[0].mode = 'showing';
+      const showNewTrack = () => {
+        try {
+          if (track.track) track.track.mode = 'showing';
+          else if (video.textTracks.length) video.textTracks[video.textTracks.length - 1].mode = 'showing';
+        } catch {}
+      };
+      track.addEventListener('load', showNewTrack);
+      showNewTrack();
     }
 
     subSelect.onchange = () => {
@@ -1626,6 +1630,12 @@
           e.preventDefault();
           if (controlsVisible && overlay.contains(activeEl) && activeEl?.tagName === 'BUTTON') {
             activeEl.click();
+          } else if (controlsVisible && overlay.contains(activeEl) && activeEl?.tagName === 'SELECT') {
+            const opts = [...activeEl.options];
+            if (opts.length > 1) {
+              activeEl.selectedIndex = (activeEl.selectedIndex + 1) % opts.length;
+              activeEl.dispatchEvent(new Event('change'));
+            }
           } else {
             if (video.paused) video.play(); else video.pause();
             showPlayerControls();
