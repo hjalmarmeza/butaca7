@@ -973,15 +973,6 @@ app.get('/api/catalog', async (req, res) => {
             liveUrl: 'https://30a-tv.com/feeds/vidaa/golf.m3u8',
           },
           {
-            id: 'live-pfl-mma',
-            title: 'PFL MMA (En Vivo)',
-            titleEs: '🔴 PFL MMA • Artes Marciales Mixtas (En Vivo)',
-            overview: 'Combates y eventos de la Professional Fighters League (MMA).',
-            poster: 'https://images.unsplash.com/photo-1555597673-b21d5c935865?w=600&q=80',
-            backdrop: 'https://images.unsplash.com/photo-1555597673-b21d5c935865?w=1280&q=80',
-            liveUrl: 'https://jmp2.uk/plu-64f6180130ab3300083d896b.m3u8',
-          },
-          {
             id: 'live-bellator-mma',
             title: 'Bellator MMA (En Vivo)',
             titleEs: '🔴 Bellator MMA • Combates (En Vivo)',
@@ -1037,6 +1028,81 @@ app.get('/api/catalog', async (req, res) => {
       const extraItems = extraMetas.map((m) => mapCinemetaItem({ ...m, type: 'movie' }, 'Documentales'));
       const seen = new Set(curated.map((x) => x.id));
       items = [...curated, ...extraItems.filter((x) => !seen.has(x.id))];
+    } else if (custom === 'ciencia') {
+      const liveScience = skip === 0
+        ? [
+            {
+              id: 'live-discovery-science',
+              title: 'Discovery Science Latinoamérica (En Vivo)',
+              titleEs: '🔴 Discovery Science • Ciencia y Tecnología (En Vivo)',
+              overview: 'Programación continua sobre ciencia, tecnología, IA, espacio y descubrimientos.',
+              poster: 'https://images.unsplash.com/photo-1518770660439-4636190af475?w=600&q=80',
+              backdrop: 'https://images.unsplash.com/photo-1518770660439-4636190af475?w=1280&q=80',
+              liveUrl: 'https://cdnbarinas.tvzamora.com/dscience/index.m3u8',
+            },
+            {
+              id: 'live-cosmos-tv',
+              title: 'Cosmos TV (En Vivo)',
+              titleEs: '🔴 Cosmos TV • Universo y Ciencia (En Vivo)',
+              overview: 'Canal en español dedicado al universo, astronomía, ciencia y tecnología.',
+              poster: 'https://images.unsplash.com/photo-1462331940025-496dfbfc7564?w=600&q=80',
+              backdrop: 'https://images.unsplash.com/photo-1462331940025-496dfbfc7564?w=1280&q=80',
+              liveUrl: 'https://video.hostingcaaguazu.com:19360/cosmostv/cosmostv.m3u8',
+            },
+            {
+              id: 'live-pluto-science',
+              title: 'Pluto TV Science (En Vivo)',
+              titleEs: '🔴 Pluto TV Science • Ciencia e Innovación (En Vivo)',
+              overview: 'Documentales y programas sobre avances científicos, física, espacio y tecnología.',
+              poster: 'https://images.unsplash.com/photo-1507413245164-6160d8298b31?w=600&q=80',
+              backdrop: 'https://images.unsplash.com/photo-1507413245164-6160d8298b31?w=1280&q=80',
+              liveUrl: 'https://jmp2.uk/plu-563a970aa1a1f7fe7c9daad7.m3u8',
+            },
+            {
+              id: 'live-smithsonian-selects',
+              title: 'Smithsonian Channel Selects (En Vivo)',
+              titleEs: '🔴 Smithsonian Selects • Ciencia y Universo (En Vivo)',
+              overview: 'Documentales del Smithsonian sobre exploración espacial, ciencia, historia y naturaleza.',
+              poster: 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=600&q=80',
+              backdrop: 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=1280&q=80',
+              liveUrl: 'https://jmp2.uk/plu-5f21ea08007a49000762d349.m3u8',
+            },
+            {
+              id: 'live-inwonder',
+              title: 'InWonder (En Vivo)',
+              titleEs: '🔴 InWonder • Tecnología y Avances (En Vivo)',
+              overview: 'Historias sobre innovación, inteligencia artificial, robótica y futuro.',
+              poster: 'https://images.unsplash.com/photo-1485827404703-89b55fcc595e?w=600&q=80',
+              backdrop: 'https://images.unsplash.com/photo-1485827404703-89b55fcc595e?w=1280&q=80',
+              liveUrl: 'https://amg00861-terninternation-inwonder-samsungau-1k63k.amagi.tv/playlist/amg00861-terninternation-inwonder-samsungau/playlist.m3u8',
+            },
+          ].map((ch) => ({
+            ...ch,
+            type: 'tv',
+            year: 'EN VIVO',
+            rating: 'LIVE',
+            genre: 'Ciencia y Tecnología',
+            isLive: true,
+          }))
+        : [];
+      const offsets = [skip, skip + 50];
+      const [sciFiMetas, docMetas] = await Promise.all([
+        fetchCinemetaPages('movie', 'Sci-Fi', offsets),
+        fetchCinemetaPages('movie', 'Documentary', offsets),
+      ]);
+      const sciKeywords = /\b(ai|artificial|inteligencia|robot|cyber|tech|tecnolog|space|espacio|universe|universo|cosmos|mars|marte|nasa|quantum|cuántic|science|ciencia|future|futuro|matrix|neural|algorithm|algoritmo|computer|computador|physics|física|astron|planet|planeta|galaxy|galaxia|interstellar|apollo|moon|luna|solar)\b/i;
+      const combined = [...docMetas, ...sciFiMetas].filter((m) =>
+        sciKeywords.test(`${m.name || ''} ${m.description || ''}`)
+      );
+      const seen = new Set();
+      const vodItems = [];
+      for (const m of combined) {
+        if (!m?.id || seen.has(m.id)) continue;
+        seen.add(m.id);
+        vodItems.push(mapCinemetaItem({ ...m, type: 'movie' }, 'Ciencia y Tecnología'));
+      }
+      await enrichWithSpanishTitles(vodItems);
+      items = [...liveScience, ...vodItems];
     } else if (custom === 'novelas') {
       items = skip === 0 ? await fetchCuratedMetas('series', CURATED_NOVELAS, 'Novelas') : [];
     } else if (custom === 'retro') {
@@ -2007,7 +2073,7 @@ server.listen(PORT, () => {
     'type=movie&custom=retro', 'type=series&custom=retro', 'type=series&custom=anime',
     'type=movie&genre=Action', 'type=movie&genre=Crime', 'type=movie&genre=Horror',
     'type=movie&genre=War', 'type=movie&genre=Drama', 'type=movie&genre=Sci-Fi', 'type=movie&genre=Comedy',
-    'type=movie&genre=Family', 'type=movie&genre=Mystery', 'type=movie&custom=deportes', 'type=movie&custom=documentales',
+    'type=movie&genre=Family', 'type=movie&genre=Mystery', 'type=movie&custom=deportes', 'type=movie&custom=documentales', 'type=movie&custom=ciencia',
   ];
   const selfOrigin = useTls ? `https://butaca7.duckdns.org:${PORT}` : `http://127.0.0.1:${PORT}`;
   const warmAll = async () => {
