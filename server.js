@@ -1103,6 +1103,126 @@ app.get('/api/catalog', async (req, res) => {
       }
       await enrichWithSpanishTitles(vodItems);
       items = [...liveScience, ...vodItems];
+    } else if (custom === 'noticias') {
+      items = skip === 0
+        ? [
+            {
+              id: 'live-news-pe',
+              title: 'Latina Noticias 24/7 (Perú)',
+              titleEs: '🇵🇪 Perú • Latina Noticias 24/7 (En Vivo)',
+              overview: 'Noticias del Perú y el mundo las 24 horas.',
+              poster: 'https://images.unsplash.com/photo-1504711434969-e33886168f5c?w=600&q=80',
+              backdrop: 'https://images.unsplash.com/photo-1504711434969-e33886168f5c?w=1280&q=80',
+              liveUrl: 'https://dai.google.com/linear/hls/event/oYQGDqEGTmGdHE_fz9oLlg/master.m3u8',
+            },
+            {
+              id: 'live-news-ar',
+              title: 'Canal 26 (Argentina)',
+              titleEs: '🇦🇷 Argentina • Canal 26 Noticias (En Vivo)',
+              overview: 'Actualidad, economía y noticias de Argentina en vivo.',
+              poster: 'https://images.unsplash.com/photo-1585829365295-ab7cd400c167?w=600&q=80',
+              backdrop: 'https://images.unsplash.com/photo-1585829365295-ab7cd400c167?w=1280&q=80',
+              liveUrl: 'https://stream-gtlc.telecentro.net.ar/hls/canal26hls/main.m3u8',
+            },
+            {
+              id: 'live-news-cl',
+              title: 'T13 En Vivo (Chile)',
+              titleEs: '🇨🇱 Chile • T13 En Vivo (En Vivo)',
+              overview: 'Señal informativa continua de Canal 13 Chile.',
+              poster: 'https://images.unsplash.com/photo-1495020689067-958852a7765e?w=600&q=80',
+              backdrop: 'https://images.unsplash.com/photo-1495020689067-958852a7765e?w=1280&q=80',
+              liveUrl: 'https://redirector.dps.live/hls/t13/playlist.m3u8',
+            },
+            {
+              id: 'live-news-ec',
+              title: 'Ecotel TV (Ecuador)',
+              titleEs: '🇪🇨 Ecuador • Ecotel TV Noticias (En Vivo)',
+              overview: 'Noticias y programación informativa desde Ecuador.',
+              poster: 'https://images.unsplash.com/photo-1526470608268-f674ce90ebd4?w=600&q=80',
+              backdrop: 'https://images.unsplash.com/photo-1526470608268-f674ce90ebd4?w=1280&q=80',
+              liveUrl: 'https://ecoteltv.streamseguro.com:5443/LiveApp/streams/streaming.m3u8',
+            },
+            {
+              id: 'live-news-hn',
+              title: 'Buendia TV (Honduras)',
+              titleEs: '🇭🇳 Honduras • Buendía TV Noticias (En Vivo)',
+              overview: 'Información y actualidad nacional desde Honduras.',
+              poster: 'https://images.unsplash.com/photo-1504711434969-e33886168f5c?w=600&q=80',
+              backdrop: 'https://images.unsplash.com/photo-1504711434969-e33886168f5c?w=1280&q=80',
+              liveUrl: 'https://novacasthd.com/hls/buendiamundo/index.m3u8',
+            },
+            {
+              id: 'live-news-do',
+              title: 'De Último Minuto TV (República Dominicana)',
+              titleEs: '🇩🇴 Rep. Dominicana • De Último Minuto TV (En Vivo)',
+              overview: 'Noticias de última hora desde República Dominicana.',
+              poster: 'https://images.unsplash.com/photo-1585829365295-ab7cd400c167?w=600&q=80',
+              backdrop: 'https://images.unsplash.com/photo-1585829365295-ab7cd400c167?w=1280&q=80',
+              liveUrl: 'https://soportedvb.click:3620/live/deultimominutomedialive.m3u8',
+            },
+            {
+              id: 'live-news-bo',
+              title: 'UMSA TVU LP (Bolivia)',
+              titleEs: '🇧🇴 Bolivia • TVU Noticias (En Vivo)',
+              overview: 'Noticias, cultura y actualidad desde La Paz, Bolivia.',
+              poster: 'https://images.unsplash.com/photo-1495020689067-958852a7765e?w=600&q=80',
+              backdrop: 'https://images.unsplash.com/photo-1495020689067-958852a7765e?w=1280&q=80',
+              liveUrl: 'https://edge.enhdtv.com/8190/index.m3u8',
+            },
+            {
+              id: 'live-news-co',
+              title: 'Noticias RCN (Colombia)',
+              titleEs: '🇨🇴 Colombia • Noticias RCN (En Vivo)',
+              overview: 'Señal informativa 24 horas de Noticias RCN Colombia.',
+              poster: 'https://images.unsplash.com/photo-1526470608268-f674ce90ebd4?w=600&q=80',
+              backdrop: 'https://images.unsplash.com/photo-1526470608268-f674ce90ebd4?w=1280&q=80',
+              liveUrl: 'https://jmp2.uk/plu-67d9b0ebc290c9499046e88f.m3u8',
+            },
+            {
+              id: 'live-news-ve',
+              title: 'Telesur HD (Venezuela)',
+              titleEs: '🇻🇪 Venezuela • Telesur HD (En Vivo)',
+              overview: 'Noticias de Venezuela y América Latina en alta definición.',
+              poster: 'https://images.unsplash.com/photo-1504711434969-e33886168f5c?w=600&q=80',
+              backdrop: 'https://images.unsplash.com/photo-1504711434969-e33886168f5c?w=1280&q=80',
+              liveUrl: 'https://mblesmain01.telesur.ultrabase.net/mbliveMain/hd/playlist.m3u8',
+            },
+            {
+              id: 'live-news-py',
+              title: 'A24 Paraguay (Paraguay)',
+              titleEs: '🇵🇾 Paraguay • A24 Noticias (En Vivo)',
+              overview: 'Noticias continuas y análisis desde Paraguay.',
+              poster: 'https://images.unsplash.com/photo-1585829365295-ab7cd400c167?w=600&q=80',
+              backdrop: 'https://images.unsplash.com/photo-1585829365295-ab7cd400c167?w=1280&q=80',
+              liveUrl: 'https://a24-live.argosworkspace.com/a24/index.m3u8',
+            },
+            {
+              id: 'live-news-mx',
+              title: 'ADN 40 (México)',
+              titleEs: '🇲🇽 México • ADN 40 Noticias (En Vivo)',
+              overview: 'Información, debate y noticias de México las 24 horas.',
+              poster: 'https://images.unsplash.com/photo-1495020689067-958852a7765e?w=600&q=80',
+              backdrop: 'https://images.unsplash.com/photo-1495020689067-958852a7765e?w=1280&q=80',
+              liveUrl: 'https://mdstrm.com/live-stream-playlist/60b578b060947317de7b57ac.m3u8',
+            },
+            {
+              id: 'live-news-es',
+              title: 'RTVE 24 Horas (España)',
+              titleEs: '🇪🇸 España • RTVE 24 Horas (En Vivo)',
+              overview: 'Canal internacional de noticias de Televisión Española.',
+              poster: 'https://images.unsplash.com/photo-1526470608268-f674ce90ebd4?w=600&q=80',
+              backdrop: 'https://images.unsplash.com/photo-1526470608268-f674ce90ebd4?w=1280&q=80',
+              liveUrl: 'https://rtvelivestream.rtve.es/rtvesec/24h/24h_main_dvr.m3u8',
+            },
+          ].map((ch) => ({
+            ...ch,
+            type: 'tv',
+            year: 'EN VIVO',
+            rating: 'LIVE',
+            genre: 'Noticias del Mundo',
+            isLive: true,
+          }))
+        : [];
     } else if (custom === 'novelas') {
       items = skip === 0 ? await fetchCuratedMetas('series', CURATED_NOVELAS, 'Novelas') : [];
     } else if (custom === 'retro') {
@@ -1127,8 +1247,10 @@ app.get('/api/catalog', async (req, res) => {
       const seen = new Set(curated.map((x) => x.id));
       items = [...curated, ...extraItems.filter((x) => !seen.has(x.id))];
     } else {
-      // Pull up to 4 pages (~200 titles) so smaller genres like Horror/Comedy reach ~30-36 verified titles
-      const offsets = [skip, skip + 50, skip + 100, skip + 150];
+      // Pull up to 8 pages for Comedy so it reaches ~30-36 verified titles; 4 pages for other genres
+      const offsets = genre === 'Comedy'
+        ? [skip, skip + 50, skip + 100, skip + 150, skip + 200, skip + 250, skip + 300, skip + 350]
+        : [skip, skip + 50, skip + 100, skip + 150];
       const metas = await fetchCinemetaPages(type, genre, offsets);
       items = metas.map((m) => mapCinemetaItem({ ...m, type }, genre || 'Tendencias'));
     }
@@ -2073,7 +2195,7 @@ server.listen(PORT, () => {
     'type=movie&custom=retro', 'type=series&custom=retro', 'type=series&custom=anime',
     'type=movie&genre=Action', 'type=movie&genre=Crime', 'type=movie&genre=Horror',
     'type=movie&genre=War', 'type=movie&genre=Drama', 'type=movie&genre=Sci-Fi', 'type=movie&genre=Comedy',
-    'type=movie&genre=Family', 'type=movie&genre=Mystery', 'type=movie&custom=deportes', 'type=movie&custom=documentales', 'type=movie&custom=ciencia',
+    'type=movie&genre=Family', 'type=movie&genre=Mystery', 'type=movie&custom=deportes', 'type=movie&custom=documentales', 'type=movie&custom=ciencia', 'type=movie&custom=noticias',
   ];
   const selfOrigin = useTls ? `https://butaca7.duckdns.org:${PORT}` : `http://127.0.0.1:${PORT}`;
   const warmAll = async () => {
