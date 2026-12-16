@@ -249,9 +249,7 @@ const CURATED_RETRO_SERIES = [
   { id: 'tt0141842', titleEs: 'Los Soprano (1999)' },
   { id: 'tt0098936', titleEs: 'Twin Peaks (1990)' },
   { id: 'tt0118276', titleEs: 'Buffy, la cazavampiros (1997)' },
-  { id: 'tt0083437', titleEs: 'El auto fantástico (1982)' },
   { id: 'tt0084967', titleEs: 'Los magníficos / Brigada A (1983)' },
-  { id: 'tt0088559', titleEs: 'MacGyver (1985)' },
   { id: 'tt0090390', titleEs: 'ALF (1986)' },
   { id: 'tt0092400', titleEs: 'Matrimonio con hijos (1987)' },
   { id: 'tt0086759', titleEs: 'Miami Vice (1984)' },
@@ -388,26 +386,23 @@ async function translateChunkToSpanish(texts) {
 
 async function translateBatchToSpanish(texts) {
   if (!texts.length) return { ok: false, lines: [] };
-  const CHUNK_SIZE = 15;
-  const chunks = [];
+  const CHUNK_SIZE = 20;
+  const results = [];
   for (let i = 0; i < texts.length; i += CHUNK_SIZE) {
-    chunks.push(texts.slice(i, i + CHUNK_SIZE));
-  }
-  const results = await Promise.all(
-    chunks.map(async (chunk) => {
-      const res = await translateChunkToSpanish(chunk);
-      if (res.ok) return res;
-      if (chunk.length > 3) {
-        const subChunks = [];
-        for (let j = 0; j < chunk.length; j += 5) subChunks.push(chunk.slice(j, j + 5));
-        const subRes = await Promise.all(subChunks.map((sc) => translateChunkToSpanish(sc)));
-        if (subRes.every((x) => x.ok)) {
-          return { ok: true, lines: subRes.flatMap((x) => x.lines) };
-        }
+    const chunk = texts.slice(i, i + CHUNK_SIZE);
+    let res = await translateChunkToSpanish(chunk);
+    if (!res.ok && chunk.length > 3) {
+      const subRes = [];
+      for (let j = 0; j < chunk.length; j += 5) {
+        subRes.push(await translateChunkToSpanish(chunk.slice(j, j + 5)));
       }
-      return res;
-    })
-  );
+      if (subRes.every((x) => x.ok)) {
+        res = { ok: true, lines: subRes.flatMap((x) => x.lines) };
+      }
+    }
+    results.push(res);
+    if (i + CHUNK_SIZE < texts.length) await new Promise((r) => setTimeout(r, 90));
+  }
   return {
     ok: results.some((r) => r.ok),
     lines: results.flatMap((r) => r.lines),

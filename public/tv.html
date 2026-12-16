@@ -2202,47 +2202,60 @@
           return;
         }
 
-        currentStreams = streams.slice(0, 6);
-        let initialIdx = 0;
-        if (resumeProgress?.streamInfoHash) {
-          const matchedIdx = currentStreams.findIndex((s) => s.infoHash === resumeProgress.streamInfoHash);
-          if (matchedIdx >= 0) initialIdx = matchedIdx;
-        }
-        currentStreamIdx = initialIdx;
+        const spaStreams = streams.filter((s) => s.isSpanish);
+        const startWithStreams = (list) => {
+          currentStreams = list.slice(0, 6);
+          let initialIdx = 0;
+          if (resumeProgress?.streamInfoHash) {
+            const matchedIdx = currentStreams.findIndex((s) => s.infoHash === resumeProgress.streamInfoHash);
+            if (matchedIdx >= 0) initialIdx = matchedIdx;
+          }
+          currentStreamIdx = initialIdx;
+          sourceButtons.innerHTML = '';
 
-        const hasAnySpanish = currentStreams.some((s) => s.isSpanish);
-        if (!hasAnySpanish) {
-          playerStatus.textContent = 'Sin fuentes con audio español — reproduciendo idioma disponible + subtítulos ES...';
-        }
+          const detectLangTag = (s) => {
+            if (s.isSpanish) return '🇪🇸';
+            const lbl = String(s.label || '');
+            if (/\b(ita|italian)\b|corazzata|per sempre/i.test(lbl)) return '🇮🇹';
+            if (/\b(rus|russian)\b/i.test(lbl)) return '🇷🇺';
+            if (/\b(jap|jpn|vo)\b/i.test(lbl)) return '🇯🇵';
+            if (/\b(eng|english|dubbed)\b/i.test(lbl)) return '🇬🇧';
+            return '🌐';
+          };
 
-        const detectLangTag = (s) => {
-          if (s.isSpanish) return '🇪🇸';
-          const lbl = String(s.label || '');
-          if (/\b(ita|italian)\b|corazzata|per sempre/i.test(lbl)) return '🇮🇹';
-          if (/\b(rus|russian)\b/i.test(lbl)) return '🇷🇺';
-          if (/\b(jap|jpn|vo)\b/i.test(lbl)) return '🇯🇵';
-          if (/\b(eng|english|dubbed)\b/i.test(lbl)) return '🇬🇧';
-          return '🌐';
+          currentStreams.forEach((s, index) => {
+            const btn = document.createElement('button');
+            btn.className = `btn-source${index === currentStreamIdx ? ' active' : ''}`;
+            const tag = detectLangTag(s);
+            const fmt = s.isMp4 ? 'MP4' : 'MKV';
+            btn.textContent = `${tag} Fuente ${index + 1} (${fmt})`;
+            btn.title = s.label;
+            btn.onclick = () => {
+              currentStreamIdx = index;
+              document.querySelectorAll('#source-buttons .btn-source').forEach((b) => b.classList.remove('active'));
+              btn.classList.add('active');
+              selectTorrentStream(s);
+            };
+            sourceButtons.appendChild(btn);
+          });
+
+          loadSubtitlesForPlay(item.type || 'movie', streamTargetId, !currentStreams[currentStreamIdx].isSpanish);
+          selectTorrentStream(currentStreams[currentStreamIdx], pendingSeekTime, selectedAudioIdx);
         };
 
-        currentStreams.forEach((s, index) => {
-          const btn = document.createElement('button');
-          btn.className = `btn-source${index === currentStreamIdx ? ' active' : ''}`;
-          const tag = detectLangTag(s);
-          const fmt = s.isMp4 ? 'MP4' : 'MKV';
-          btn.textContent = `${tag} Fuente ${index + 1} (${fmt})`;
-          btn.title = s.label;
-          btn.onclick = () => {
-            currentStreamIdx = index;
-            document.querySelectorAll('#source-buttons .btn-source').forEach((b) => b.classList.remove('active'));
-            btn.classList.add('active');
-            selectTorrentStream(s);
-          };
-          sourceButtons.appendChild(btn);
-        });
+        if (spaStreams.length === 0) {
+          playerStatus.textContent = 'Este título no tiene fuentes con audio en español en TorBox.';
+          playerStatus.classList.add('visible');
+          sourceButtons.innerHTML = '';
+          const origBtn = document.createElement('button');
+          origBtn.className = 'btn-source';
+          origBtn.textContent = '🌐 Ver en idioma original (subtítulos ES)';
+          origBtn.onclick = () => startWithStreams(streams);
+          sourceButtons.appendChild(origBtn);
+          return;
+        }
 
-        loadSubtitlesForPlay(item.type || 'movie', streamTargetId, !currentStreams[currentStreamIdx].isSpanish);
-        selectTorrentStream(currentStreams[currentStreamIdx], pendingSeekTime, selectedAudioIdx);
+        startWithStreams(spaStreams);
       } catch {
         playerStatus.textContent = 'Error al consultar fuentes.';
       }
@@ -2511,18 +2524,19 @@
         }
       });
       if (missing.length > 0) {
-        const chunks = [];
-        for (let i = 0; i < missing.length; i += 15) chunks.push(missing.slice(i, i + 15));
-        await Promise.all(chunks.map(async (chunk) => {
+        for (let i = 0; i < missing.length; i += 20) {
+          const chunk = missing.slice(i, i + 20);
           const res = await clientTranslateTexts(chunk.map((m) => m.title));
-          if (!res) return;
-          chunk.forEach((m, idx) => {
-            if (res[idx]) {
-              m.titleEs = res[idx];
-              cache[m.id] = res[idx];
-            }
-          });
-        }));
+          if (res) {
+            chunk.forEach((m, idx) => {
+              if (res[idx]) {
+                m.titleEs = res[idx];
+                cache[m.id] = res[idx];
+              }
+            });
+          }
+          if (i + 20 < missing.length) await new Promise((r) => setTimeout(r, 120));
+        }
       }
       setClientEsMap(cache);
       return items;
