@@ -2248,6 +2248,48 @@ app.get('/api/live-health', (_req, res) => {
   res.json(lastLiveHealth);
 });
 
+const KNOWN_ESTRENOS_FILE = path.join(__dirname, 'known-estrenos.json');
+async function checkNewEstrenosDigest() {
+  try {
+    const tgToken = process.env.TELEGRAM_BOT_TOKEN;
+    const tgChat = process.env.TELEGRAM_CHAT_ID;
+    if (!tgToken || !tgChat) return;
+
+    const selfOrigin = useTls ? `https://butaca7.duckdns.org:${PORT}` : `http://127.0.0.1:${PORT}`;
+    const [movR, serR] = await Promise.all([
+      fetch(`${selfOrigin}/api/catalog?type=movie&custom=estrenos&skip=0`).then((r) => r.json()).catch(() => ({ items: [] })),
+      fetch(`${selfOrigin}/api/catalog?type=series&custom=estrenos&skip=0`).then((r) => r.json()).catch(() => ({ items: [] })),
+    ]);
+    const current = [...(movR.items || []), ...(serR.items || [])];
+    if (!current.length) return;
+
+    let knownIds = null;
+    try {
+      knownIds = new Set(JSON.parse(fs.readFileSync(KNOWN_ESTRENOS_FILE, 'utf8')));
+    } catch {}
+
+    const allIds = current.map((x) => x.id);
+    if (!knownIds) {
+      fs.writeFileSync(KNOWN_ESTRENOS_FILE, JSON.stringify(allIds));
+      return;
+    }
+
+    const added = current.filter((x) => !knownIds.has(x.id));
+    if (added.length > 0) {
+      const merged = Array.from(new Set([...knownIds, ...allIds]));
+      fs.writeFileSync(KNOWN_ESTRENOS_FILE, JSON.stringify(merged));
+      const lines = added.slice(0, 15).map((x) => `• ${x.titleEs || x.title} (${x.year || ''})`);
+      const extra = added.length > 15 ? `\n...y ${added.length - 15} más.` : '';
+      const msg = `🎬 Nuevos títulos hoy en Butaca 7 (${added.length}):\n` + lines.join('\n') + extra;
+      await fetch(`https://api.telegram.org/bot${tgToken}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chat_id: tgChat, text: msg }),
+      }).catch(() => {});
+    }
+  } catch {}
+}
+
 server.listen(PORT, () => {
   const proto = useTls ? 'https' : 'http';
   console.log(`Butaca 7 Server running at ${proto}://localhost:${PORT}`);
@@ -2273,4 +2315,6 @@ server.listen(PORT, () => {
   setInterval(warmAll, 12 * 3600 * 1000);
   setTimeout(checkAllLiveChannels, 60 * 1000);
   setInterval(checkAllLiveChannels, 6 * 3600 * 1000);
+  setTimeout(checkNewEstrenosDigest, 90 * 1000);
+  setInterval(checkNewEstrenosDigest, 24 * 3600 * 1000);
 });
