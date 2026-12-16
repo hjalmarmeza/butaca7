@@ -746,7 +746,7 @@ async function fetchCinemetaPages(targetType, targetGenre, offsets, catalogName 
   return merged;
 }
 
-async function filterSpanishAudioItems(items, maxItems = 24) {
+async function filterSpanishAudioItems(items, maxItems = 60) {
   const verified = [];
   const BATCH = 12;
   for (let i = 0; i < items.length && verified.length < maxItems; i += BATCH) {
@@ -830,7 +830,7 @@ app.get('/api/catalog', async (req, res) => {
 
     // Keep only titles with verified Spanish-audio streams (cached 6h on Oracle)
     if (custom !== 'novelas' && items.length > 0) {
-      items = await filterSpanishAudioItems(items, 24);
+      items = await filterSpanishAudioItems(items, 60);
       await enrichWithSpanishTitles(items);
     }
 
