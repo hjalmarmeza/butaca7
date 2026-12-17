@@ -86,12 +86,7 @@
   </style>
 </head>
 <body>
-  <div id="stage" class="splash-stage">
-    <div class="splash-lockup">
-      <img class="splash-icon" src="icon.png" alt="Butaca 7" />
-      <div class="splash-wordmark">BUTACA<span>7</span></div>
-    </div>
-    <div class="splash-beam"></div>
+  <div id="stage" class="splash-stage" style="background:#050609;">
     <div id="status-line" class="splash-status">Conectando con tu sala...</div>
   </div>
 
@@ -99,8 +94,8 @@
     (function () {
       var BASE = 'https://butaca7.duckdns.org:9443';
       var TARGET = BASE + '/tv?from_tv=1';
+      var MIN_SPLASH_MS = 0;
       var startedAt = Date.now();
-      var MIN_SPLASH_MS = 800;
       var redirected = false;
       var statusEl = document.getElementById('status-line');
 
