@@ -8,6 +8,17 @@ const path = require('path');
 const torrentStream = require('torrent-stream');
 const { WebSocketServer } = require('ws');
 
+// Load .env if present (without overriding existing process.env)
+try {
+  const envFile = path.join(__dirname, '.env');
+  if (fs.existsSync(envFile)) {
+    fs.readFileSync(envFile, 'utf8').split(/\r?\n/).forEach((line) => {
+      const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
+      if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/^['"]|['"]$/g, '');
+    });
+  }
+} catch {}
+
 const app = express();
 const TLS_CERT_PATH = process.env.TLS_CERT_PATH || '';
 const TLS_KEY_PATH = process.env.TLS_KEY_PATH || '';
@@ -1018,6 +1029,7 @@ app.get('/api/catalog', async (req, res) => {
           rating: 'HD',
           cast: [],
           hasSpanish: true,
+          isLive: true,
         }));
         items = [...liveSports, ...sportMovies];
       }
@@ -2345,7 +2357,7 @@ server.listen(PORT, () => {
   setInterval(warmAll, 12 * 3600 * 1000);
   setTimeout(checkAllLiveChannels, 60 * 1000);
   setInterval(checkAllLiveChannels, 6 * 3600 * 1000);
-  setTimeout(checkNewEstrenosDigest, 90 * 1000);
+  setTimeout(checkNewEstrenosDigest, 15 * 1000);
   setInterval(checkNewEstrenosDigest, 24 * 3600 * 1000);
   setTimeout(checkTorboxRenewalAlert, 120 * 1000);
   setInterval(checkTorboxRenewalAlert, 24 * 3600 * 1000);
