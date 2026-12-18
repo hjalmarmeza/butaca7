@@ -700,7 +700,7 @@ async function resolveStreamsForId(type, id, fastMode = false) {
   const torrentStreams = pool
     .map(({ rawStream: _omit, ...rest }) => rest)
     .filter((s) => s.score > -700)
-    .sort((a, b) => b.score - a.score)
+    .sort((a, b) => (b.isSpanish ? 1 : 0) - (a.isSpanish ? 1 : 0) || b.score - a.score)
     .slice(0, 8);
 
   if (torrentStreams.length > 0) {
@@ -871,6 +871,10 @@ async function filterSpanishAudioItems(items, maxItems = 36) {
   return verified;
 }
 
+function plutoLiveUrl(channelId) {
+  return `https://service-stitcher.clusters.pluto.tv/v1/stitch/embed/hls/channel/${channelId}/master.m3u8?advertisingId=&appName=web&appVersion=unknown&appStoreUrl=&architecture=&buildVersion=&clientTime=0&deviceDNT=0&deviceId=504b81bc-071c-4f3a-b63a-1806b6c48090&deviceMake=Chrome&deviceModel=web&deviceType=web&deviceVersion=unknown&includeExtendedEvents=false&sid=0fc9c814-fab5-11f1-bdc3-1a313ecb50a5&userId=&serverSideAds=false`;
+}
+
 app.get('/api/catalog', async (req, res) => {
   const genre = req.query.genre ? String(req.query.genre) : '';
   const type = req.query.type === 'series' ? 'series' : 'movie';
@@ -918,7 +922,7 @@ app.get('/api/catalog', async (req, res) => {
             overview: 'Canal deportivo gratuito en español con programas, resúmenes y eventos.',
             poster: 'https://images.unsplash.com/photo-1574629810360-7efbbe195018?w=600&q=80',
             backdrop: 'https://images.unsplash.com/photo-1574629810360-7efbbe195018?w=1280&q=80',
-            liveUrl: 'https://jmp2.uk/plu-5dcde07af1c85b0009b18651.m3u8',
+            liveUrl: plutoLiveUrl('5dcde07af1c85b0009b18651'),
           },
           {
             id: 'live-mlb',
@@ -927,7 +931,7 @@ app.get('/api/catalog', async (req, res) => {
             overview: 'Canal oficial FAST de béisbol con partidos clásicos, análisis y resúmenes de Grandes Ligas.',
             poster: 'https://images.unsplash.com/photo-1508344928928-7165b67de128?w=600&q=80',
             backdrop: 'https://images.unsplash.com/photo-1508344928928-7165b67de128?w=1280&q=80',
-            liveUrl: 'https://jmp2.uk/plu-5e66968a70f34c0007d050be.m3u8',
+            liveUrl: plutoLiveUrl('5e66968a70f34c0007d050be'),
           },
           {
             id: 'live-tennis',
@@ -990,7 +994,7 @@ app.get('/api/catalog', async (req, res) => {
             overview: 'Peleas históricas y eventos completos de Bellator MMA.',
             poster: 'https://images.unsplash.com/photo-1549719386-74dfcbf7dbed?w=600&q=80',
             backdrop: 'https://images.unsplash.com/photo-1549719386-74dfcbf7dbed?w=1280&q=80',
-            liveUrl: 'https://jmp2.uk/plu-5ebc8688f3697d00072f7cf8.m3u8',
+            liveUrl: plutoLiveUrl('5ebc8688f3697d00072f7cf8'),
           },
           {
             id: 'live-glory-kickboxing',
@@ -1008,7 +1012,7 @@ app.get('/api/catalog', async (req, res) => {
             overview: 'Competencias profesionales de videojuegos y eSports las 24 horas.',
             poster: 'https://images.unsplash.com/photo-1542751371-adc38448a05e?w=600&q=80',
             backdrop: 'https://images.unsplash.com/photo-1542751371-adc38448a05e?w=1280&q=80',
-            liveUrl: 'https://jmp2.uk/plu-5ff3934600d4c7000733ff49.m3u8',
+            liveUrl: plutoLiveUrl('5ff3934600d4c7000733ff49'),
           },
           {
             id: 'live-pluto-snooker',
@@ -1017,7 +1021,7 @@ app.get('/api/catalog', async (req, res) => {
             overview: 'Torneos y partidas profesionales de snooker y billar en vivo.',
             poster: 'https://images.unsplash.com/photo-1544636331-e26879cd4d9b?w=600&q=80',
             backdrop: 'https://images.unsplash.com/photo-1544636331-e26879cd4d9b?w=1280&q=80',
-            liveUrl: 'https://jmp2.uk/plu-639b4f75d3d35c0007d37b30.m3u8',
+            liveUrl: plutoLiveUrl('639b4f75d3d35c0007d37b30'),
           },
         ].map((ch) => ({
           ...ch,
@@ -1068,7 +1072,7 @@ app.get('/api/catalog', async (req, res) => {
               overview: 'Documentales y programas sobre avances científicos, física, espacio y tecnología.',
               poster: 'https://images.unsplash.com/photo-1507413245164-6160d8298b31?w=600&q=80',
               backdrop: 'https://images.unsplash.com/photo-1507413245164-6160d8298b31?w=1280&q=80',
-              liveUrl: 'https://jmp2.uk/plu-563a970aa1a1f7fe7c9daad7.m3u8',
+              liveUrl: plutoLiveUrl('563a970aa1a1f7fe7c9daad7'),
             },
             {
               id: 'live-smithsonian-selects',
@@ -1077,7 +1081,7 @@ app.get('/api/catalog', async (req, res) => {
               overview: 'Documentales del Smithsonian sobre exploración espacial, ciencia, historia y naturaleza.',
               poster: 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=600&q=80',
               backdrop: 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=1280&q=80',
-              liveUrl: 'https://jmp2.uk/plu-5f21ea08007a49000762d349.m3u8',
+              liveUrl: plutoLiveUrl('5f21ea08007a49000762d349'),
             },
             {
               id: 'live-inwonder',
@@ -1188,7 +1192,7 @@ app.get('/api/catalog', async (req, res) => {
               overview: 'Señal informativa 24 horas de Noticias RCN Colombia.',
               poster: 'https://images.unsplash.com/photo-1526470608268-f674ce90ebd4?w=600&q=80',
               backdrop: 'https://images.unsplash.com/photo-1526470608268-f674ce90ebd4?w=1280&q=80',
-              liveUrl: 'https://jmp2.uk/plu-67d9b0ebc290c9499046e88f.m3u8',
+              liveUrl: plutoLiveUrl('67d9b0ebc290c9499046e88f'),
             },
             {
               id: 'live-news-ve',

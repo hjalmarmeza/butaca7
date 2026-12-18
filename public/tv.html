@@ -2254,6 +2254,12 @@
         });
         if (mySeq !== streamRequestSeq) return;
         if (!res.ok) {
+          if (preservePlaybackFlag) {
+            showPlayerOrb(false);
+            playerStatus.textContent = 'Se interrumpió la reconexión. Elige otra Fuente arriba o intenta de nuevo.';
+            playerStatus.classList.add('visible');
+            return;
+          }
           tryNextSource();
           return;
         }
@@ -2326,6 +2332,12 @@
       } catch (err) {
         if (err && err.name === 'AbortError') return;
         if (mySeq !== streamRequestSeq) return;
+        if (preservePlaybackFlag) {
+          showPlayerOrb(false);
+          playerStatus.textContent = 'Se interrumpió la reconexión. Elige otra Fuente arriba o intenta de nuevo.';
+          playerStatus.classList.add('visible');
+          return;
+        }
         tryNextSource();
       }
     }
