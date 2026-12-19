@@ -2220,6 +2220,7 @@ async function checkAllLiveChannels() {
       } catch {}
     }
     const newlyDead = [];
+    const newlyRecovered = [];
     const stillDead = [];
     for (const ch of allLive) {
       let ok = false;
@@ -2235,6 +2236,7 @@ async function checkAllLiveChannels() {
         deadLiveChannels.add(ch.id);
         stillDead.push({ id: ch.id, title: ch.titleEs || ch.title, url: ch.liveUrl });
       } else {
+        if (deadLiveChannels.has(ch.id)) newlyRecovered.push(ch);
         deadLiveChannels.delete(ch.id);
       }
     }
@@ -2244,12 +2246,23 @@ async function checkAllLiveChannels() {
       okCount: allLive.length - stillDead.length,
       dead: stillDead,
     };
+    const tgToken = process.env.TELEGRAM_BOT_TOKEN;
+    const tgChat = process.env.TELEGRAM_CHAT_ID;
     if (newlyDead.length > 0) {
       console.warn('[live-health] Canales caídos:', newlyDead.map((c) => `${c.titleEs || c.title} (${c.liveUrl})`).join(', '));
-      const tgToken = process.env.TELEGRAM_BOT_TOKEN;
-      const tgChat = process.env.TELEGRAM_CHAT_ID;
       if (tgToken && tgChat) {
         const msg = `⚠️ Butaca 7 - Canales En Vivo caídos:\n` + newlyDead.map((c) => `• ${c.titleEs || c.title}`).join('\n');
+        fetch(`https://api.telegram.org/bot${tgToken}/sendMessage`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ chat_id: tgChat, text: msg }),
+        }).catch(() => {});
+      }
+    }
+    if (newlyRecovered.length > 0) {
+      console.log('[live-health] Canales restablecidos:', newlyRecovered.map((c) => c.titleEs || c.title).join(', '));
+      if (tgToken && tgChat) {
+        const msg = `✅ Butaca 7 - Canales En Vivo restablecidos:\n` + newlyRecovered.map((c) => `• ${c.titleEs || c.title}`).join('\n');
         fetch(`https://api.telegram.org/bot${tgToken}/sendMessage`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
