@@ -1786,28 +1786,8 @@ async function startHlsFromInput(inputSource, filename, seekSec = 0, explicitAud
 }
 
 async function prepareHttpStreamResponse(res, mediaUrl, filename, seekSec, reqAudioIdx, sessionId = 'default') {
-  const ext = path.extname(filename).toLowerCase();
-  const isNativeMp4 = ext === '.mp4' || ext === '.m4v' || ext === '.webm';
   if (!FFMPEG_BIN) {
     return res.json({ mode: 'direct', url: mediaUrl, audioTracks: [], selectedAudioIdx: null });
-  }
-  if (isNativeMp4 && reqAudioIdx === null) {
-    if (!/\b(dual|multi)\b/i.test(filename)) {
-      return res.json({ mode: 'direct', url: mediaUrl, duration: 0, audioTracks: [], selectedAudioIdx: null });
-    }
-    const probed = await probeMediaInfo(mediaUrl);
-    const firstAudioIdx = probed.audioTracks[0]?.index ?? null;
-    if (probed.audioTracks.length <= 1 || probed.spaIndex === null || probed.spaIndex === firstAudioIdx) {
-      return res.json({
-        mode: 'direct',
-        url: mediaUrl,
-        duration: probed.duration,
-        audioTracks: probed.audioTracks,
-        selectedAudioIdx: firstAudioIdx,
-      });
-    }
-    const hlsInfo = await startHlsFromInput(mediaUrl, filename, seekSec, probed.spaIndex, probed, sessionId);
-    return res.json({ mode: 'hls', ...hlsInfo });
   }
   const hlsInfo = await startHlsFromInput(mediaUrl, filename, seekSec, reqAudioIdx, null, sessionId);
   return res.json({ mode: 'hls', ...hlsInfo });
