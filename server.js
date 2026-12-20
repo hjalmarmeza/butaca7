@@ -1785,22 +1785,61 @@ async function startHlsFromInput(inputSource, filename, seekSec = 0, explicitAud
   };
 }
 
+const directProxyMap = new Map();
+function registerDirectProxy(mediaUrl) {
+  const id = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+  directProxyMap.set(id, { url: mediaUrl, expiresAt: Date.now() + 6 * 3600 * 1000 });
+  if (directProxyMap.size > 100) {
+    const now = Date.now();
+    for (const [k, v] of directProxyMap.entries()) {
+      if (v.expiresAt < now) directProxyMap.delete(k);
+    }
+  }
+  return `/api/proxy-mp4?id=${id}`;
+}
+
+app.get('/api/proxy-mp4', async (req, res) => {
+  const entry = directProxyMap.get(String(req.query.id || ''));
+  if (!entry) return res.status(404).end();
+  try {
+    const headers = {};
+    if (req.headers.range) headers.Range = req.headers.range;
+    const upstream = await fetch(entry.url, { headers });
+    if (!upstream.ok && upstream.status !== 206) {
+      return res.status(upstream.status).end();
+    }
+    res.status(upstream.status);
+    for (const h of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
+      const val = upstream.headers.get(h);
+      if (val) res.setHeader(h, val);
+    }
+    if (!res.getHeader('accept-ranges')) res.setHeader('Accept-Ranges', 'bytes');
+    if (!upstream.body) return res.end();
+    const { Readable } = require('stream');
+    const nodeStream = Readable.fromWeb(upstream.body);
+    req.on('close', () => { try { nodeStream.destroy(); } catch {} });
+    nodeStream.pipe(res);
+  } catch {
+    if (!res.headersSent) res.status(502).end();
+  }
+});
+
 async function prepareHttpStreamResponse(res, mediaUrl, filename, seekSec, reqAudioIdx, sessionId = 'default') {
   const ext = path.extname(filename).toLowerCase();
   const isNativeMp4 = ext === '.mp4' || ext === '.m4v' || ext === '.webm';
   if (!FFMPEG_BIN) {
-    return res.json({ mode: 'direct', url: mediaUrl, audioTracks: [], selectedAudioIdx: null });
+    return res.json({ mode: 'direct', url: registerDirectProxy(mediaUrl), audioTracks: [], selectedAudioIdx: null });
   }
   if (isNativeMp4 && reqAudioIdx === null) {
     if (!/\b(dual|multi)\b/i.test(filename)) {
-      return res.json({ mode: 'direct', url: mediaUrl, duration: 0, audioTracks: [], selectedAudioIdx: null });
+      return res.json({ mode: 'direct', url: registerDirectProxy(mediaUrl), duration: 0, audioTracks: [], selectedAudioIdx: null });
     }
     const probed = await probeMediaInfo(mediaUrl);
     const firstAudioIdx = probed.audioTracks[0]?.index ?? null;
     if (probed.audioTracks.length <= 1 || probed.spaIndex === null || probed.spaIndex === firstAudioIdx) {
       return res.json({
         mode: 'direct',
-        url: mediaUrl,
+        url: registerDirectProxy(mediaUrl),
         duration: probed.duration,
         audioTracks: probed.audioTracks,
         selectedAudioIdx: firstAudioIdx,
