@@ -424,20 +424,24 @@
     .season-select {
       background: #1a2030;
       color: #fff;
-      border: 1px solid rgba(255,255,255,0.18);
-      padding: 6px 12px;
+      border: 2px solid rgba(255,255,255,0.22);
+      padding: 8px 14px;
       border-radius: 8px;
       font-size: 14px;
       margin-bottom: 10px;
       outline: none;
     }
+    .season-select:focus {
+      border-color: #ff2d38;
+      box-shadow: 0 0 0 3px #e50914, 0 0 16px rgba(229,9,20,0.5);
+    }
     .episode-list {
-      max-height: 200px;
+      max-height: 210px;
       overflow-y: auto;
       display: flex;
       flex-direction: column;
       gap: 8px;
-      padding-right: 4px;
+      padding: 4px 6px;
     }
     .episode-item {
       display: flex;
@@ -445,13 +449,20 @@
       align-items: center;
       gap: 10px;
       background: rgba(255,255,255,0.05);
-      border: 1px solid rgba(255,255,255,0.08);
-      padding: 8px 12px;
+      border: 2px solid rgba(255,255,255,0.1);
+      padding: 10px 14px;
       border-radius: 8px;
       cursor: pointer;
       font-size: 13px;
+      outline: none;
     }
-    .episode-item:hover { background: rgba(229,9,20,0.2); border-color: var(--accent); }
+    .episode-item:hover,
+    .episode-item:focus {
+      background: rgba(229,9,20,0.24);
+      border-color: #ff2d38;
+      box-shadow: 0 0 0 3px #e50914, 0 0 16px rgba(229,9,20,0.45);
+      color: #fff;
+    }
     .episode-item.active-ep { border-color: #4ade80; background: rgba(74,222,128,0.1); }
     .ep-badge { font-size: 11px; color: #4ade80; white-space: nowrap; }
     .progress-track { height: 4px; background: rgba(255,255,255,0.15); border-radius: 2px; margin-top: 6px; overflow: hidden; }
@@ -1837,6 +1848,27 @@
             return;
           }
         }
+        if (activeEl?.classList?.contains('episode-item') && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+          e.preventDefault();
+          if (e.key === 'ArrowDown') {
+            const nextEp = activeEl.nextElementSibling;
+            if (nextEp && nextEp.classList.contains('episode-item')) {
+              nextEp.focus({ preventScroll: true });
+              nextEp.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+            } else {
+              document.getElementById('detail-play')?.focus({ preventScroll: true });
+            }
+          } else {
+            const prevEp = activeEl.previousElementSibling;
+            if (prevEp && prevEp.classList.contains('episode-item')) {
+              prevEp.focus({ preventScroll: true });
+              prevEp.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+            } else {
+              document.getElementById('season-select')?.focus({ preventScroll: true });
+            }
+          }
+          return;
+        }
         if (tag === 'SELECT' && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) return;
         if (isArrow) {
           e.preventDefault();
@@ -2218,6 +2250,13 @@
                 closeDetail();
                 playMedia(item, sNum, 1);
               };
+              const firstEp = episodeList.querySelector('.episode-item');
+              if (firstEp) {
+                setTimeout(() => {
+                  firstEp.focus({ preventScroll: true });
+                  firstEp.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                }, 60);
+              }
             };
             renderEpisodes(initialSeason);
           }
