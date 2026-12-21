@@ -2191,11 +2191,25 @@
                   closeDetail();
                   playMedia(item, ep.season, ep.episode, ep.title, isLast ? saved.currentTime : 0, null, isLast ? saved : null);
                 };
+                row.onkeydown = (ev) => {
+                  if (ev.key === 'Enter' || ev.key === ' ') {
+                    ev.preventDefault();
+                    row.click();
+                  }
+                };
                 episodeList.appendChild(row);
               });
             };
 
-            seasonSelect.onchange = () => renderEpisodes(Number(seasonSelect.value));
+            seasonSelect.onchange = () => {
+              const sNum = Number(seasonSelect.value);
+              renderEpisodes(sNum);
+              detailPlayBtn.textContent = `▶ Ver T${sNum} Cap.1`;
+              detailPlayBtn.onclick = () => {
+                closeDetail();
+                playMedia(item, sNum, 1);
+              };
+            };
             renderEpisodes(initialSeason);
           }
         } catch {}
