@@ -1271,6 +1271,9 @@ app.get('/api/catalog', async (req, res) => {
       items = metas.map((m) => mapCinemetaItem({ ...m, type }, genre || 'Tendencias'));
     }
 
+    const BLOCKED_IMDB_IDS = new Set(['tt34491649']); // Mis-indexed wrong movie in Torrentio
+    items = items.filter((x) => !BLOCKED_IMDB_IDS.has(x.id));
+
     // Keep only titles with verified Spanish audio OR English + Spanish subtitles (cached 24h on Oracle)
     if (custom !== 'novelas' && custom !== 'deportes' && custom !== 'noticias' && items.length > 0) {
       const liveItems = items.filter((x) => x.isLive && !deadLiveChannels.has(x.id));
