@@ -941,7 +941,7 @@ app.get('/api/catalog', async (req, res) => {
         const christianVod = await fetchCuratedMetas('movie', CURATED_CHRISTIAN, 'Películas Cristianas');
         let superlibroItems = [];
         try {
-          const slUrl = `https://archive.org/advancedsearch.php?q=${encodeURIComponent('title:(Superlibro) AND mediatype:movies')}&fl[]=identifier,title,year&rows=12&output=json`;
+          const slUrl = `https://archive.org/advancedsearch.php?q=${encodeURIComponent('title:(Superlibro) AND mediatype:movies')}&fl[]=identifier,title,year&rows=41&output=json`;
           const slRes = await fetch(slUrl);
           const slDocs = (await slRes.json())?.response?.docs || [];
           const resolvedSl = await Promise.all(slDocs.map(async (d) => {
