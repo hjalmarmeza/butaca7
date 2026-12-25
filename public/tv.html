@@ -2456,6 +2456,20 @@
         ? `${item.id}:${season}:${episode}`
         : item.id;
 
+      if (item.mp4Url) {
+        showPlayerOrb(false);
+        sourceButtons.innerHTML = '';
+        const mp4Btn = document.createElement('button');
+        mp4Btn.className = 'btn-source active';
+        mp4Btn.textContent = '🇪🇸 Video Directo (HD)';
+        sourceButtons.appendChild(mp4Btn);
+        isDirectMp4Playback = true;
+        hlsSeekOffset = 0;
+        video.src = item.mp4Url;
+        video.play().catch(() => {});
+        return;
+      }
+
       if (item.liveUrl) {
         currentStreams = [];
         currentStreamIdx = 0;
@@ -2768,6 +2782,7 @@
       { label: 'Series en Estreno', type: 'series', custom: 'estrenos' },
       { label: 'Tendencias en Butaca 7', type: 'movie', genre: '' },
       { label: 'Películas Cristianas', type: 'movie', custom: 'cristianas' },
+      { label: 'Prédicas y Devocionales', type: 'movie', custom: 'predicas' },
       { label: 'Acción', type: 'movie', genre: 'Action' },
       { label: 'Bélicas', type: 'movie', genre: 'War' },
       { label: 'Aventura y Fantasía', type: 'movie', genre: 'Adventure' },

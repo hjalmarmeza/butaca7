@@ -943,6 +943,45 @@ app.get('/api/catalog', async (req, res) => {
       } else {
         items = [];
       }
+    } else if (custom === 'predicas') {
+      try {
+        const q = '(predica OR oracion OR devocional OR biblia OR evangelio) AND language:(spa OR Spanish) AND mediatype:movies';
+        const searchUrl = `https://archive.org/advancedsearch.php?q=${encodeURIComponent(q)}&fl[]=identifier,title,year,description&rows=24&start=${skip}&output=json`;
+        const sr = await fetch(searchUrl);
+        const sdata = await sr.json();
+        const docs = sdata?.response?.docs || [];
+        const resolved = await Promise.all(docs.map(async (d) => {
+          const ident = d?.identifier;
+          if (!ident) return null;
+          try {
+            const fr = await fetch(`https://archive.org/metadata/${encodeURIComponent(ident)}/files`);
+            const fdata = await fr.json();
+            const mp4s = (fdata?.result || []).filter((f) => String(f.name || '').toLowerCase().endsWith('.mp4'));
+            if (!mp4s.length) return null;
+            mp4s.sort((a, b) => (Number(b.size) || 0) - (Number(a.size) || 0));
+            const mp4Url = `https://archive.org/download/${encodeURIComponent(ident)}/${encodeURIComponent(mp4s[0].name)}`;
+            return {
+              id: `arch-${ident}`,
+              type: 'movie',
+              title: d.title || ident,
+              titleEs: d.title || ident,
+              year: String(d.year || '2024'),
+              rating: 'HD',
+              genre: 'Prédicas y Devocionales',
+              overview: String(d.description || 'Prédica y enseñanza bíblica en español.').replace(/<[^>]+>/g, '').slice(0, 260),
+              poster: `https://archive.org/services/img/${encodeURIComponent(ident)}`,
+              backdrop: `https://archive.org/services/img/${encodeURIComponent(ident)}`,
+              mp4Url,
+              hasSpanish: true,
+            };
+          } catch {
+            return null;
+          }
+        }));
+        items = resolved.filter(Boolean);
+      } catch {
+        items = [];
+      }
     } else if (custom === 'deportes') {
       if (skip === 0) {
         const sportMovies = await fetchCuratedMetas('movie', CURATED_SPORTS, 'Deportes');
@@ -1316,7 +1355,7 @@ app.get('/api/catalog', async (req, res) => {
     items = items.filter((x) => !BLOCKED_IMDB_IDS.has(x.id));
 
     // Keep only titles with verified Spanish audio OR English + Spanish subtitles (cached 24h on Oracle)
-    if (custom !== 'novelas' && custom !== 'deportes' && custom !== 'noticias' && items.length > 0) {
+    if (custom !== 'novelas' && custom !== 'deportes' && custom !== 'noticias' && custom !== 'predicas' && items.length > 0) {
       const liveItems = items.filter((x) => x.isLive && !deadLiveChannels.has(x.id));
       const vodOnly = items.filter((x) => !x.isLive);
       const filteredVod = vodOnly.length > 0 ? await filterSpanishAudioItems(vodOnly, 36) : [];
@@ -2441,7 +2480,7 @@ server.listen(PORT, () => {
   // Background pre-warmer so all 16 categories stay warm 24/7 (<100ms on TV)
   const warmCats = [
     'type=movie&custom=estrenos', 'type=series&custom=estrenos', 'type=movie',
-    'type=series&genre=Crime', 'type=movie&custom=cristianas', 'type=series&custom=novelas',
+    'type=series&genre=Crime', 'type=movie&custom=cristianas', 'type=movie&custom=predicas', 'type=series&custom=novelas',
     'type=movie&custom=retro', 'type=series&custom=retro', 'type=series&custom=anime',
     'type=movie&genre=Action', 'type=movie&genre=Crime', 'type=movie&genre=Horror',
     'type=movie&genre=War', 'type=movie&genre=Drama', 'type=movie&genre=Sci-Fi', 'type=movie&genre=Comedy',
