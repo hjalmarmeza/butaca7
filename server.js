@@ -939,7 +939,40 @@ app.get('/api/catalog', async (req, res) => {
           isLive: true,
         }));
         const christianVod = await fetchCuratedMetas('movie', CURATED_CHRISTIAN, 'Películas Cristianas');
-        items = [...liveChristian, ...christianVod];
+        let superlibroItems = [];
+        try {
+          const slUrl = `https://archive.org/advancedsearch.php?q=${encodeURIComponent('title:(Superlibro) AND mediatype:movies')}&fl[]=identifier,title,year&rows=12&output=json`;
+          const slRes = await fetch(slUrl);
+          const slDocs = (await slRes.json())?.response?.docs || [];
+          const resolvedSl = await Promise.all(slDocs.map(async (d) => {
+            const ident = d?.identifier;
+            if (!ident) return null;
+            try {
+              const fr = await fetch(`https://archive.org/metadata/${encodeURIComponent(ident)}/files`);
+              const mp4s = ((await fr.json())?.result || []).filter((f) => String(f.name || '').toLowerCase().endsWith('.mp4'));
+              if (!mp4s.length) return null;
+              mp4s.sort((a, b) => (Number(b.size) || 0) - (Number(a.size) || 0));
+              return {
+                id: `arch-${ident}`,
+                type: 'movie',
+                title: d.title || ident,
+                titleEs: `🐣 ${d.title || ident}`,
+                year: String(d.year || 'Infantil'),
+                rating: 'HD',
+                genre: 'Infantil Cristiano',
+                overview: 'Episodio infantil cristiano de Superlibro en español.',
+                poster: `https://archive.org/services/img/${encodeURIComponent(ident)}`,
+                backdrop: `https://archive.org/services/img/${encodeURIComponent(ident)}`,
+                mp4Url: `https://archive.org/download/${encodeURIComponent(ident)}/${encodeURIComponent(mp4s[0].name)}`,
+                hasSpanish: true,
+              };
+            } catch {
+              return null;
+            }
+          }));
+          superlibroItems = resolvedSl.filter(Boolean);
+        } catch {}
+        items = [...liveChristian, ...christianVod, ...superlibroItems];
       } else {
         items = [];
       }
