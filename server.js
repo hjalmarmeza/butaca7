@@ -999,14 +999,46 @@ app.get('/api/catalog', async (req, res) => {
       }
     } else if (custom === 'predicas') {
       try {
-        const q = '(predica OR oracion OR devocional OR biblia OR evangelio) AND language:(spa OR Spanish) AND mediatype:movies';
-        const searchUrl = `https://archive.org/advancedsearch.php?q=${encodeURIComponent(q)}&fl[]=identifier,title,year,description&rows=24&start=${skip}&output=json`;
+        const stanleyItems = [];
+        if (skip === 0) {
+          try {
+            const stRes = await fetch('https://archive.org/metadata/en-contacto-stanley-videos-oct-nov-2026/files');
+            const stFiles = ((await stRes.json())?.result || [])
+              .map((f) => String(f.name || ''))
+              .filter((n) => n.toLowerCase().endsWith('.mp4') && !n.toLowerCase().endsWith('.ia.mp4'));
+            if (stFiles.length > 0) {
+              stanleyItems.push({
+                id: 'arch-charles-stanley',
+                type: 'series',
+                title: 'En Contacto — Dr. Charles Stanley',
+                titleEs: '🎙️ En Contacto • Dr. Charles Stanley (39 Prédicas)',
+                year: 'Serie',
+                rating: 'HD',
+                genre: 'Prédicas y Devocionales',
+                overview: 'Mensajes y enseñanzas bíblicas en español del Dr. Charles Stanley (Ministerios En Contacto).',
+                poster: 'https://archive.org/services/img/en-contacto-stanley-videos-oct-nov-2026',
+                backdrop: 'https://archive.org/services/img/en-contacto-stanley-videos-oct-nov-2026',
+                hasSpanish: true,
+                archiveEpisodes: stFiles.map((name, idx) => ({
+                  season: 1,
+                  episode: idx + 1,
+                  title: name.replace(/^\d{8}_[A-Za-z0-9_-]+_/, '').replace(/\.mp4$/i, '').replace(/：/g, ':'),
+                  mp4Url: `https://archive.org/download/en-contacto-stanley-videos-oct-nov-2026/${encodeURIComponent(name)}`,
+                })),
+              });
+            }
+          } catch {}
+        }
+
+        const q = '(predica OR devocional OR "estudio biblico") AND language:(spa OR Spanish) AND mediatype:movies';
+        const searchUrl = `https://archive.org/advancedsearch.php?q=${encodeURIComponent(q)}&fl[]=identifier,title,year,description&rows=20&start=${skip}&output=json`;
         const sr = await fetch(searchUrl);
         const sdata = await sr.json();
         const docs = sdata?.response?.docs || [];
         const resolved = await Promise.all(docs.map(async (d) => {
           const ident = d?.identifier;
-          if (!ident) return null;
+          const rawTitle = String(d?.title || '').replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '').trim();
+          if (!ident || !rawTitle || rawTitle.length < 6) return null;
           try {
             const fr = await fetch(`https://archive.org/metadata/${encodeURIComponent(ident)}/files`);
             const fdata = await fr.json();
@@ -1017,8 +1049,8 @@ app.get('/api/catalog', async (req, res) => {
             return {
               id: `arch-${ident}`,
               type: 'movie',
-              title: d.title || ident,
-              titleEs: d.title || ident,
+              title: rawTitle,
+              titleEs: rawTitle,
               year: String(d.year || '2024'),
               rating: 'HD',
               genre: 'Prédicas y Devocionales',
@@ -1032,7 +1064,7 @@ app.get('/api/catalog', async (req, res) => {
             return null;
           }
         }));
-        items = resolved.filter(Boolean);
+        items = [...stanleyItems, ...resolved.filter(Boolean)];
       } catch {
         items = [];
       }
