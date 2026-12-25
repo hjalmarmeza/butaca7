@@ -1045,6 +1045,15 @@ app.get('/api/catalog', async (req, res) => {
             const mp4s = (fdata?.result || []).filter((f) => String(f.name || '').toLowerCase().endsWith('.mp4'));
             if (!mp4s.length) return null;
             mp4s.sort((a, b) => (Number(b.size) || 0) - (Number(a.size) || 0));
+            const rawLen = String(mp4s[0].length || '');
+            let durSec = 0;
+            if (rawLen.includes(':')) {
+              const parts = rawLen.split(':').map(Number);
+              durSec = parts.reduce((acc, n) => acc * 60 + (Number.isFinite(n) ? n : 0), 0);
+            } else if (rawLen) {
+              durSec = parseFloat(rawLen) || 0;
+            }
+            if (durSec > 0 && durSec < 300) return null;
             const mp4Url = `https://archive.org/download/${encodeURIComponent(ident)}/${encodeURIComponent(mp4s[0].name)}`;
             return {
               id: `arch-${ident}`,
