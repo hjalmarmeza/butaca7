@@ -970,7 +970,28 @@ app.get('/api/catalog', async (req, res) => {
               return null;
             }
           }));
-          superlibroItems = resolvedSl.filter(Boolean);
+          const resolvedEps = resolvedSl.filter(Boolean);
+          if (resolvedEps.length > 0) {
+            superlibroItems = [{
+              id: 'arch-superlibro-series',
+              type: 'series',
+              title: 'Superlibro',
+              titleEs: '🐣 Superlibro (Serie Infantil Cristiana)',
+              year: 'Serie',
+              rating: 'HD',
+              genre: 'Infantil Cristiano',
+              overview: `Serie infantil cristiana con ${resolvedEps.length} episodios en español.`,
+              poster: resolvedEps[0].poster,
+              backdrop: resolvedEps[0].backdrop,
+              hasSpanish: true,
+              archiveEpisodes: resolvedEps.map((ep, idx) => ({
+                season: 1,
+                episode: idx + 1,
+                title: ep.title,
+                mp4Url: ep.mp4Url,
+              })),
+            }];
+          }
         } catch {}
         items = [...liveChristian, ...christianVod, ...superlibroItems];
       } else {

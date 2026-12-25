@@ -2132,7 +2132,9 @@
         detailPlayBtn.textContent = item.type === 'series' ? '▶ Ver T1 Cap.1' : '▶ Reproducir ahora';
         detailPlayBtn.onclick = () => {
           closeDetail();
-          playMedia(item, item.type === 'series' ? 1 : null, item.type === 'series' ? 1 : null);
+          const firstEp = Array.isArray(item.archiveEpisodes) ? item.archiveEpisodes[0] : null;
+          const playItem = firstEp ? { ...item, mp4Url: firstEp.mp4Url } : item;
+          playMedia(playItem, item.type === 'series' ? 1 : null, item.type === 'series' ? 1 : null, firstEp?.title || '');
         };
       }
 
@@ -2202,9 +2204,14 @@
       // Load seasons & episodes for series / novelas / anime
       if (item.type === 'series') {
         try {
-          const r = await fetch(`/api/meta/series/${encodeURIComponent(item.id)}`);
-          const d = await r.json();
-          const seasons = d.seasons || {};
+          let seasons = {};
+          if (Array.isArray(item.archiveEpisodes) && item.archiveEpisodes.length > 0) {
+            seasons = { 1: item.archiveEpisodes };
+          } else {
+            const r = await fetch(`/api/meta/series/${encodeURIComponent(item.id)}`);
+            const d = await r.json();
+            seasons = d.seasons || {};
+          }
           const seasonNums = Object.keys(seasons).map(Number).sort((a, b) => a - b);
           if (seasonNums.length > 0 && currentDetailItem?.id === item.id) {
             epSection.classList.add('visible');
@@ -2230,7 +2237,8 @@
                 `;
                 row.onclick = () => {
                   closeDetail();
-                  playMedia(item, ep.season, ep.episode, ep.title, isLast ? saved.currentTime : 0, null, isLast ? saved : null);
+                  const playItem = ep.mp4Url ? { ...item, mp4Url: ep.mp4Url } : item;
+                  playMedia(playItem, ep.season, ep.episode, ep.title, isLast ? saved.currentTime : 0, null, isLast ? saved : null);
                 };
                 row.onkeydown = (ev) => {
                   if (ev.key === 'Enter' || ev.key === ' ') {
