@@ -1388,7 +1388,7 @@ app.get('/api/catalog', async (req, res) => {
     items = items.filter((x) => !BLOCKED_IMDB_IDS.has(x.id));
 
     // Keep only titles with verified Spanish audio OR English + Spanish subtitles (cached 24h on Oracle)
-    if (custom !== 'novelas' && custom !== 'deportes' && custom !== 'noticias' && custom !== 'predicas' && items.length > 0) {
+    if (custom !== 'novelas' && custom !== 'deportes' && custom !== 'noticias' && custom !== 'predicas' && custom !== 'cristianas' && items.length > 0) {
       const liveItems = items.filter((x) => x.isLive && !deadLiveChannels.has(x.id));
       const vodOnly = items.filter((x) => !x.isLive);
       const filteredVod = vodOnly.length > 0 ? await filterSpanishAudioItems(vodOnly, 36) : [];
