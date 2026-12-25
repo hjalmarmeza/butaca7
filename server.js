@@ -901,7 +901,48 @@ app.get('/api/catalog', async (req, res) => {
       items = merged.map((m) => mapCinemetaItem({ ...m, type }, type === 'series' ? 'Series en Estreno' : 'Estrenos'));
       await enrichWithSpanishTitles(items);
     } else if (custom === 'cristianas') {
-      items = skip === 0 ? await fetchCuratedMetas('movie', CURATED_CHRISTIAN, 'Películas Cristianas') : [];
+      if (skip === 0) {
+        const liveChristian = [
+          {
+            id: 'live-bethel-tv',
+            title: 'Bethel TV (En Vivo)',
+            titleEs: '🔴 Bethel TV • Canal Cristiano (En Vivo)',
+            overview: 'Señal cristiana en vivo las 24 horas en español desde Perú.',
+            poster: 'https://images.unsplash.com/photo-1507692049790-de58290a4334?w=600&q=80',
+            backdrop: 'https://images.unsplash.com/photo-1507692049790-de58290a4334?w=1280&q=80',
+            liveUrl: 'https://alfa.betheltv.tv/srt/3_abr/playlist.m3u8',
+          },
+          {
+            id: 'live-enlace-tv',
+            title: 'Enlace TV (En Vivo)',
+            titleEs: '🔴 Enlace TV • Canal Cristiano (En Vivo)',
+            overview: 'Programación cristiana familiar, música y mensajes en español.',
+            poster: 'https://images.unsplash.com/photo-1438232992991-995b7058bbb3?w=600&q=80',
+            backdrop: 'https://images.unsplash.com/photo-1438232992991-995b7058bbb3?w=1280&q=80',
+            liveUrl: 'https://v2.tustreaming.cl/enlacebpbtv/index.m3u8',
+          },
+          {
+            id: 'live-3abn-praise',
+            title: '3ABN Praise Him Music (En Vivo)',
+            titleEs: '🔴 3ABN Praise Him • Música Cristiana (En Vivo)',
+            overview: 'Alabanza y música cristiana instrumental y vocal las 24 horas.',
+            poster: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=600&q=80',
+            backdrop: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=1280&q=80',
+            liveUrl: 'https://3abn.bozztv.com/3abn1/PraiseHim/smil:PraiseHim.smil/playlist.m3u8',
+          },
+        ].map((ch) => ({
+          ...ch,
+          type: 'tv',
+          year: 'EN VIVO',
+          rating: 'LIVE',
+          genre: 'Películas Cristianas',
+          isLive: true,
+        }));
+        const christianVod = await fetchCuratedMetas('movie', CURATED_CHRISTIAN, 'Películas Cristianas');
+        items = [...liveChristian, ...christianVod];
+      } else {
+        items = [];
+      }
     } else if (custom === 'deportes') {
       if (skip === 0) {
         const sportMovies = await fetchCuratedMetas('movie', CURATED_SPORTS, 'Deportes');
@@ -2252,7 +2293,7 @@ let lastLiveHealth = { checkedAt: null, total: 0, okCount: 0, dead: [] };
 async function checkAllLiveChannels() {
   try {
     const selfOrigin = useTls ? `https://butaca7.duckdns.org:${PORT}` : `http://127.0.0.1:${PORT}`;
-    const cats = ['deportes', 'ciencia', 'noticias'];
+    const cats = ['deportes', 'ciencia', 'noticias', 'cristianas'];
     const allLive = [];
     for (const c of cats) {
       try {
