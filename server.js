@@ -1097,36 +1097,7 @@ app.get('/api/catalog', async (req, res) => {
             }
           } catch {}
 
-          // 4. Marcos Witt — 25 Años Conmemorativo (En Vivo)
-          try {
-            const mwRes = await fetch('https://archive.org/metadata/marcos-witt-25-conmemorativo_202606/files');
-            const mwFiles = ((await mwRes.json())?.result || [])
-              .map((f) => String(f.name || ''))
-              .filter((n) => n.toLowerCase().endsWith('.mp4') && !n.toLowerCase().endsWith('.ia.mp4'));
-            if (mwFiles.length > 0) {
-              cleanCards.push({
-                id: 'arch-marcos-witt-25',
-                type: 'series',
-                title: 'Marcos Witt — 25 Años Conmemorativo',
-                titleEs: 'Marcos Witt • 25 Años (Concierto)',
-                year: 'Especial',
-                rating: 'HD',
-                genre: 'Prédicas y Devocionales',
-                overview: 'Concierto conmemorativo de alabanza y adoración en vivo de Marcos Witt.',
-                poster: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=600&q=80',
-                backdrop: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=1280&q=80',
-                hasSpanish: true,
-                archiveEpisodes: mwFiles.map((name, idx) => ({
-                  season: 1,
-                  episode: idx + 1,
-                  title: `Marcos Witt 25 Años — Parte ${idx + 1}`,
-                  mp4Url: `https://archive.org/download/marcos-witt-25-conmemorativo_202606/${encodeURIComponent(name)}`,
-                })),
-              });
-            }
-          } catch {}
-
-          // 5. Enseñanza Paul Washer (limpia, sin miniatura fea)
+          // 4. Enseñanza Paul Washer (limpia, sin miniatura fea)
           cleanCards.push({
             id: 'arch-paul-washer-cuerpo',
             type: 'movie',
@@ -1514,7 +1485,92 @@ app.get('/api/catalog', async (req, res) => {
         ? [skip, skip + 50, skip + 100, skip + 150, skip + 200, skip + 250, skip + 300, skip + 350]
         : [skip, skip + 50, skip + 100, skip + 150];
       const metas = await fetchCinemetaPages(type, genre, offsets);
-      items = metas.map((m) => mapCinemetaItem({ ...m, type }, genre || 'Tendencias'));
+      const vodMetas = metas.map((m) => mapCinemetaItem({ ...m, type }, genre || 'Tendencias'));
+      if (genre === 'Music' && skip === 0) {
+        const musicConcerts = [];
+        try {
+          const mwRes = await fetch('https://archive.org/metadata/marcos-witt-25-conmemorativo_202606/files');
+          const mwFiles = ((await mwRes.json())?.result || [])
+            .map((f) => String(f.name || ''))
+            .filter((n) => n.toLowerCase().endsWith('.mp4') && !n.toLowerCase().endsWith('.ia.mp4'));
+          if (mwFiles.length > 0) {
+            musicConcerts.push({
+              id: 'arch-marcos-witt-25',
+              type: 'series',
+              title: 'Marcos Witt — 25 Años Conmemorativo',
+              titleEs: 'Marcos Witt • 25 Años (Concierto)',
+              year: 'Concierto',
+              rating: 'HD',
+              genre: 'Música y Conciertos',
+              overview: 'Concierto conmemorativo de alabanza y adoración en vivo de Marcos Witt.',
+              poster: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=600&q=80',
+              backdrop: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=1280&q=80',
+              hasSpanish: true,
+              archiveEpisodes: mwFiles.map((name, idx) => ({
+                season: 1,
+                episode: idx + 1,
+                title: `Marcos Witt 25 Años — Parte ${idx + 1}`,
+                mp4Url: `https://archive.org/download/marcos-witt-25-conmemorativo_202606/${encodeURIComponent(name)}`,
+              })),
+            });
+          }
+        } catch {}
+
+        const jarFiles = ['JAR AYER TE VI.mp4', 'JAR AYER TE VI3.mp4', 'JAR AYER TE VI4.mp4', 'JAR AYER TE VI6.mp4', 'JAR AYER TE VI7.mp4'];
+        musicConcerts.push({
+          id: 'arch-jar-ayer-te-vi',
+          type: 'series',
+          title: 'Jesús Adrián Romero — Ayer Te Vi',
+          titleEs: 'Jesús Adrián Romero • Ayer Te Vi (Concierto)',
+          year: 'Concierto',
+          rating: 'HD',
+          genre: 'Música y Conciertos',
+          overview: 'DVD concierto en vivo de Jesús Adrián Romero: Ayer Te Vi... Fue Más Claro Que La Luna (5 partes).',
+          poster: 'https://images.unsplash.com/photo-1501386761578-eac5c94b800a?w=600&q=80',
+          backdrop: 'https://images.unsplash.com/photo-1501386761578-eac5c94b800a?w=1280&q=80',
+          hasSpanish: true,
+          archiveEpisodes: jarFiles.map((name, idx) => ({
+            season: 1,
+            episode: idx + 1,
+            title: `Ayer Te Vi — Parte ${idx + 1}`,
+            mp4Url: `https://archive.org/download/jar-ayer-te-vi/${encodeURIComponent(name)}`,
+          })),
+        });
+
+        musicConcerts.push({
+          id: 'arch-miel-pentecostes',
+          type: 'movie',
+          title: 'Miel San Marcos — Pentecostés (En Vivo)',
+          titleEs: 'Miel San Marcos • Pentecostés (Concierto Completo)',
+          year: '2017',
+          rating: 'HD',
+          genre: 'Música y Conciertos',
+          overview: 'Concierto completo oficial Pentecostés de Miel San Marcos en vivo.',
+          poster: 'https://images.unsplash.com/photo-1470229722913-7c0e2dbbafd3?w=600&q=80',
+          backdrop: 'https://images.unsplash.com/photo-1470229722913-7c0e2dbbafd3?w=1280&q=80',
+          mp4Url: `https://archive.org/download/pentecoste-s-concierto-completo-video-oficial-miel-san-marcos-an-o-2017_202111/${encodeURIComponent('PENTECOSTÉS  CONCIERTO COMPLETO - VIDEO OFICIAL -  MIEL SAN MARCOS - AÑO 2017.mp4')}`,
+          hasSpanish: true,
+        });
+
+        musicConcerts.push({
+          id: 'arch-miel-toda-la-noche',
+          type: 'movie',
+          title: 'Miel San Marcos — Toda La Noche Sin Parar',
+          titleEs: 'Miel San Marcos • Toda La Noche Sin Parar (En Vivo)',
+          year: 'Concierto',
+          rating: 'HD',
+          genre: 'Música y Conciertos',
+          overview: 'Mix de alabanza en vivo de Miel San Marcos.',
+          poster: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&q=80',
+          backdrop: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=1280&q=80',
+          mp4Url: `https://archive.org/download/toda-la-noche-sin-parar-mix-miel-san-marcos/${encodeURIComponent('Toda La Noche Sin Parar mix - Miel san Marcos.mp4')}`,
+          hasSpanish: true,
+        });
+
+        items = [...musicConcerts, ...vodMetas];
+      } else {
+        items = vodMetas;
+      }
     }
 
     const BLOCKED_IMDB_IDS = new Set(['tt34491649']); // Mis-indexed wrong movie in Torrentio
@@ -1522,11 +1578,11 @@ app.get('/api/catalog', async (req, res) => {
 
     // Keep only titles with verified Spanish audio OR English + Spanish subtitles (cached 24h on Oracle)
     if (custom !== 'novelas' && custom !== 'deportes' && custom !== 'noticias' && custom !== 'predicas' && custom !== 'cristianas' && custom !== 'anime' && items.length > 0) {
-      const liveItems = items.filter((x) => x.isLive && !deadLiveChannels.has(x.id));
-      const vodOnly = items.filter((x) => !x.isLive);
+      const directItems = items.filter((x) => (x.isLive && !deadLiveChannels.has(x.id)) || x.mp4Url || (Array.isArray(x.archiveEpisodes) && x.archiveEpisodes.length > 0));
+      const vodOnly = items.filter((x) => !x.isLive && !x.mp4Url && !(Array.isArray(x.archiveEpisodes) && x.archiveEpisodes.length > 0));
       const filteredVod = vodOnly.length > 0 ? await filterSpanishAudioItems(vodOnly, 36) : [];
       await enrichWithSpanishTitles(filteredVod);
-      items = [...liveItems, ...filteredVod];
+      items = [...directItems, ...filteredVod];
     } else if (items.length > 0) {
       items = items.filter((x) => !x.isLive || !deadLiveChannels.has(x.id));
     }
