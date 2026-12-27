@@ -1253,12 +1253,24 @@ app.get('/api/catalog', async (req, res) => {
         items = [...liveSports, ...sportMovies];
       }
     } else if (custom === 'documentales') {
-      const curated = skip === 0 ? await fetchCuratedMetas('movie', CURATED_DOCUMENTARIES, 'Documentales') : [];
-      const offsets = [skip, skip + 50, skip + 100];
-      const extraMetas = await fetchCinemetaPages('movie', 'Documentary', offsets);
-      const extraItems = extraMetas.map((m) => mapCinemetaItem({ ...m, type: 'movie' }, 'Documentales'));
+      const curated = skip === 0 ? await fetchCuratedMetas('movie', CURATED_DOCUMENTARIES, 'Documentales e Historia') : [];
+      const offsets = [skip, skip + 50];
+      const [docMetas, histMetas] = await Promise.all([
+        fetchCinemetaPages('movie', 'Documentary', offsets),
+        fetchCinemetaPages('movie', 'History', offsets),
+      ]);
+      const interleaved = [];
+      const maxLen = Math.max(docMetas.length, histMetas.length);
+      for (let i = 0; i < maxLen; i++) {
+        if (docMetas[i]) interleaved.push(mapCinemetaItem({ ...docMetas[i], type: 'movie' }, 'Documentales e Historia'));
+        if (histMetas[i]) interleaved.push(mapCinemetaItem({ ...histMetas[i], type: 'movie' }, 'Documentales e Historia'));
+      }
       const seen = new Set(curated.map((x) => x.id));
-      items = [...curated, ...extraItems.filter((x) => !seen.has(x.id))];
+      items = [...curated, ...interleaved.filter((x) => {
+        if (seen.has(x.id)) return false;
+        seen.add(x.id);
+        return true;
+      })];
     } else if (custom === 'ciencia') {
       const liveScience = skip === 0
         ? [
@@ -2719,7 +2731,7 @@ server.listen(PORT, () => {
     'type=movie&custom=retro', 'type=series&custom=retro', 'type=series&custom=anime',
     'type=movie&genre=Action', 'type=movie&genre=Crime', 'type=movie&genre=Horror',
     'type=movie&genre=War', 'type=movie&genre=Drama', 'type=movie&genre=Sci-Fi', 'type=movie&genre=Comedy',
-    'type=movie&genre=Family', 'type=movie&genre=Mystery', 'type=movie&genre=Adventure', 'type=movie&genre=History', 'type=movie&genre=Music', 'type=movie&genre=Romance', 'type=movie&custom=deportes', 'type=movie&custom=documentales', 'type=movie&custom=ciencia', 'type=movie&custom=noticias',
+    'type=movie&genre=Family', 'type=movie&genre=Mystery', 'type=movie&genre=Adventure', 'type=movie&genre=Music', 'type=movie&genre=Romance', 'type=movie&custom=deportes', 'type=movie&custom=documentales', 'type=movie&custom=ciencia', 'type=movie&custom=noticias',
   ];
   const selfOrigin = useTls ? `https://butaca7.duckdns.org:${PORT}` : `http://127.0.0.1:${PORT}`;
   const warmAll = async () => {

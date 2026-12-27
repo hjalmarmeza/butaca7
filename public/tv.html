@@ -2854,13 +2854,12 @@
       { label: 'Deportes', type: 'movie', custom: 'deportes', tab: 'envivo' },
       { label: 'Noticias del Mundo', type: 'movie', custom: 'noticias', tab: 'envivo' },
       { label: 'Ciencia y Tecnología', type: 'movie', custom: 'ciencia', tab: 'envivo' },
-      { label: 'Documentales', type: 'movie', custom: 'documentales', tab: 'peliculas' },
-      { label: 'Historia y Biografías', type: 'movie', genre: 'History', tab: 'peliculas' },
+      { label: 'Documentales e Historia', type: 'movie', custom: 'documentales', tab: 'peliculas' },
       { label: 'Música y Conciertos', type: 'movie', genre: 'Music', tab: 'fe' },
       { label: 'Misterio y Suspenso', type: 'movie', genre: 'Mystery', tab: 'peliculas' },
       { label: 'Terror', type: 'movie', genre: 'Horror', tab: 'peliculas' },
       { label: 'Ciencia Ficción', type: 'movie', genre: 'Sci-Fi', tab: 'peliculas' },
-      { label: 'Policiales y Crimen', type: 'movie', custom: 'crimen', tab: 'peliculas' },
+      { label: 'Policiales y Crimen', type: 'movie', custom: 'crimen', tab: 'peliculas,series' },
       { label: 'Novelas', type: 'series', custom: 'novelas', tab: 'series' },
       { label: 'Anime', type: 'series', custom: 'anime', tab: 'series' },
       { label: 'Películas Retro (Clásicos)', type: 'movie', custom: 'retro', tab: 'peliculas' },
@@ -2879,7 +2878,8 @@
       const contEl = document.getElementById('continue-row');
       if (contEl) contEl.style.display = tab === 'all' ? '' : 'none';
       document.querySelectorAll('.category-row[data-tab-group]').forEach((r) => {
-        const match = tab === 'all' || r.dataset.tabGroup === tab;
+        const groups = String(r.dataset.tabGroup || '').split(',');
+        const match = tab === 'all' || groups.includes(tab);
         r.style.display = match ? '' : 'none';
       });
     }
@@ -3175,7 +3175,7 @@
           const { row, carousel } = buildCategoryRow(cat.label, () => loadMore(false), btnMore);
           row.dataset.catIndex = String(cat.catIdx);
           row.dataset.tabGroup = cat.tab || 'peliculas';
-          if (activeNavTab !== 'all' && row.dataset.tabGroup !== activeNavTab) {
+          if (activeNavTab !== 'all' && !String(row.dataset.tabGroup || '').split(',').includes(activeNavTab)) {
             row.style.display = 'none';
           }
           uniqueItems.forEach((item) => carousel.appendChild(createCard(item)));
