@@ -999,81 +999,150 @@ app.get('/api/catalog', async (req, res) => {
       }
     } else if (custom === 'predicas') {
       try {
-        const stanleyItems = [];
+        const cleanCards = [];
         if (skip === 0) {
+          // 1 & 2. En Contacto (Dr. Charles Stanley) split cleanly into Mensajes & Devocionales en Radio
           try {
             const stRes = await fetch('https://archive.org/metadata/en-contacto-stanley-videos-oct-nov-2026/files');
             const stFiles = ((await stRes.json())?.result || [])
               .map((f) => String(f.name || ''))
               .filter((n) => n.toLowerCase().endsWith('.mp4') && !n.toLowerCase().endsWith('.ia.mp4'));
-            if (stFiles.length > 0) {
-              stanleyItems.push({
-                id: 'arch-charles-stanley',
+            const cleanEpTitle = (n) => n.replace(/^\d{8}_[A-Za-z0-9_-]+_/, '').replace(/\.mp4$/i, '').replace(/：/g, ':').trim();
+            const radioFiles = stFiles.filter((n) => /Hoy En Radio/i.test(n));
+            const sermonFiles = stFiles.filter((n) => !/Hoy En Radio/i.test(n));
+
+            if (sermonFiles.length > 0) {
+              cleanCards.push({
+                id: 'arch-charles-stanley-mensajes',
                 type: 'series',
-                title: 'En Contacto — Dr. Charles Stanley',
-                titleEs: '🎙️ En Contacto • Dr. Charles Stanley (39 Prédicas)',
+                title: 'En Contacto — Mensajes Bíblicos',
+                titleEs: 'En Contacto • Mensajes (Dr. Charles Stanley)',
                 year: 'Serie',
                 rating: 'HD',
                 genre: 'Prédicas y Devocionales',
-                overview: 'Mensajes y enseñanzas bíblicas en español del Dr. Charles Stanley (Ministerios En Contacto).',
-                poster: 'https://archive.org/services/img/en-contacto-stanley-videos-oct-nov-2026',
-                backdrop: 'https://archive.org/services/img/en-contacto-stanley-videos-oct-nov-2026',
+                overview: 'Predicaciones dominicales en español del Dr. Charles Stanley sobre la vida cristiana y el Espíritu Santo.',
+                poster: 'https://images.unsplash.com/photo-1504052434569-70ad5836ab65?w=600&q=80',
+                backdrop: 'https://images.unsplash.com/photo-1504052434569-70ad5836ab65?w=1280&q=80',
                 hasSpanish: true,
-                archiveEpisodes: stFiles.map((name, idx) => ({
+                archiveEpisodes: sermonFiles.map((name, idx) => ({
                   season: 1,
                   episode: idx + 1,
-                  title: name.replace(/^\d{8}_[A-Za-z0-9_-]+_/, '').replace(/\.mp4$/i, '').replace(/：/g, ':'),
+                  title: cleanEpTitle(name).replace(/\s*[–-]\s*Dr\. Charles Stanley$/i, ''),
+                  mp4Url: `https://archive.org/download/en-contacto-stanley-videos-oct-nov-2026/${encodeURIComponent(name)}`,
+                })),
+              });
+            }
+            if (radioFiles.length > 0) {
+              cleanCards.push({
+                id: 'arch-charles-stanley-radio',
+                type: 'series',
+                title: 'En Contacto — Devocionales en Radio',
+                titleEs: 'En Contacto • Hoy en Radio (Charles Stanley)',
+                year: 'Serie',
+                rating: 'HD',
+                genre: 'Prédicas y Devocionales',
+                overview: 'Devocionales diarios en español del pastor Charles Stanley.',
+                poster: 'https://images.unsplash.com/photo-1478737270239-2f02b77fc618?w=600&q=80',
+                backdrop: 'https://images.unsplash.com/photo-1478737270239-2f02b77fc618?w=1280&q=80',
+                hasSpanish: true,
+                archiveEpisodes: radioFiles.map((name, idx) => ({
+                  season: 1,
+                  episode: idx + 1,
+                  title: cleanEpTitle(name).replace(/\s*-\s*Hoy En Radio$/i, ''),
                   mp4Url: `https://archive.org/download/en-contacto-stanley-videos-oct-nov-2026/${encodeURIComponent(name)}`,
                 })),
               });
             }
           } catch {}
-        }
 
-        const q = '(predica OR devocional OR "estudio biblico") AND language:(spa OR Spanish) AND mediatype:movies';
-        const searchUrl = `https://archive.org/advancedsearch.php?q=${encodeURIComponent(q)}&fl[]=identifier,title,year,description&rows=20&start=${skip}&output=json`;
-        const sr = await fetch(searchUrl);
-        const sdata = await sr.json();
-        const docs = sdata?.response?.docs || [];
-        const resolved = await Promise.all(docs.map(async (d) => {
-          const ident = d?.identifier;
-          const rawTitle = String(d?.title || '').replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '').trim();
-          if (!ident || !rawTitle || rawTitle.length < 6) return null;
+          // 3. Restauración Final — Estudios Bíblicos agrupados en 1 sola tarjeta limpia
           try {
-            const fr = await fetch(`https://archive.org/metadata/${encodeURIComponent(ident)}/files`);
-            const fdata = await fr.json();
-            const mp4s = (fdata?.result || []).filter((f) => String(f.name || '').toLowerCase().endsWith('.mp4'));
-            if (!mp4s.length) return null;
-            mp4s.sort((a, b) => (Number(b.size) || 0) - (Number(a.size) || 0));
-            const rawLen = String(mp4s[0].length || '');
-            let durSec = 0;
-            if (rawLen.includes(':')) {
-              const parts = rawLen.split(':').map(Number);
-              durSec = parts.reduce((acc, n) => acc * 60 + (Number.isFinite(n) ? n : 0), 0);
-            } else if (rawLen) {
-              durSec = parseFloat(rawLen) || 0;
+            const rfQuery = '"Temp." AND (Dios OR orar OR Biblia OR Cristo OR fe) AND language:(spa OR Spanish) AND mediatype:movies';
+            const rfRes = await fetch(`https://archive.org/advancedsearch.php?q=${encodeURIComponent(rfQuery)}&fl[]=identifier,title&rows=30&output=json`);
+            const rfDocs = (await rfRes.json())?.response?.docs || [];
+            const rfResolved = await Promise.all(rfDocs.map(async (d) => {
+              if (!d?.identifier) return null;
+              try {
+                const fr = await fetch(`https://archive.org/metadata/${encodeURIComponent(d.identifier)}/files`);
+                const mp4s = ((await fr.json())?.result || []).filter((f) => String(f.name || '').toLowerCase().endsWith('.mp4'));
+                if (!mp4s.length) return null;
+                mp4s.sort((a, b) => (Number(b.size) || 0) - (Number(a.size) || 0));
+                const cleanTitle = String(d.title || '')
+                  .replace(/^\d+\.\s*/, '')
+                  .replace(/\s*-\s*Temp(?:orada)?\.?\s*\d+\s*\(N°\s*\d+\)\s*$/i, '')
+                  .replace(/\s*\(N°\s*\d+\)\s*$/i, '')
+                  .trim();
+                return {
+                  title: cleanTitle || d.title,
+                  mp4Url: `https://archive.org/download/${encodeURIComponent(d.identifier)}/${encodeURIComponent(mp4s[0].name)}`,
+                };
+              } catch { return null; }
+            }));
+            const rfEps = rfResolved.filter(Boolean);
+            if (rfEps.length > 0) {
+              cleanCards.push({
+                id: 'arch-restauracion-final',
+                type: 'series',
+                title: 'Restauración Final — Estudios Bíblicos',
+                titleEs: 'Restauración Final • Estudios Bíblicos',
+                year: 'Serie',
+                rating: 'HD',
+                genre: 'Prédicas y Devocionales',
+                overview: `Serie de ${rfEps.length} enseñanzas prácticas sobre la fe, la oración y la vida cristiana.`,
+                poster: 'https://images.unsplash.com/photo-1490730141103-6cac27aaab94?w=600&q=80',
+                backdrop: 'https://images.unsplash.com/photo-1490730141103-6cac27aaab94?w=1280&q=80',
+                hasSpanish: true,
+                archiveEpisodes: rfEps.map((ep, idx) => ({ season: 1, episode: idx + 1, title: ep.title, mp4Url: ep.mp4Url })),
+              });
             }
-            if (durSec > 0 && durSec < 300) return null;
-            const mp4Url = `https://archive.org/download/${encodeURIComponent(ident)}/${encodeURIComponent(mp4s[0].name)}`;
-            return {
-              id: `arch-${ident}`,
-              type: 'movie',
-              title: rawTitle,
-              titleEs: rawTitle,
-              year: String(d.year || '2024'),
-              rating: 'HD',
-              genre: 'Prédicas y Devocionales',
-              overview: String(d.description || 'Prédica y enseñanza bíblica en español.').replace(/<[^>]+>/g, '').slice(0, 260),
-              poster: `https://archive.org/services/img/${encodeURIComponent(ident)}`,
-              backdrop: `https://archive.org/services/img/${encodeURIComponent(ident)}`,
-              mp4Url,
-              hasSpanish: true,
-            };
-          } catch {
-            return null;
-          }
-        }));
-        items = [...stanleyItems, ...resolved.filter(Boolean)];
+          } catch {}
+
+          // 4. Marcos Witt — 25 Años Conmemorativo (En Vivo)
+          try {
+            const mwRes = await fetch('https://archive.org/metadata/marcos-witt-25-conmemorativo_202606/files');
+            const mwFiles = ((await mwRes.json())?.result || [])
+              .map((f) => String(f.name || ''))
+              .filter((n) => n.toLowerCase().endsWith('.mp4') && !n.toLowerCase().endsWith('.ia.mp4'));
+            if (mwFiles.length > 0) {
+              cleanCards.push({
+                id: 'arch-marcos-witt-25',
+                type: 'series',
+                title: 'Marcos Witt — 25 Años Conmemorativo',
+                titleEs: 'Marcos Witt • 25 Años (Concierto)',
+                year: 'Especial',
+                rating: 'HD',
+                genre: 'Prédicas y Devocionales',
+                overview: 'Concierto conmemorativo de alabanza y adoración en vivo de Marcos Witt.',
+                poster: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=600&q=80',
+                backdrop: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=1280&q=80',
+                hasSpanish: true,
+                archiveEpisodes: mwFiles.map((name, idx) => ({
+                  season: 1,
+                  episode: idx + 1,
+                  title: `Marcos Witt 25 Años — Parte ${idx + 1}`,
+                  mp4Url: `https://archive.org/download/marcos-witt-25-conmemorativo_202606/${encodeURIComponent(name)}`,
+                })),
+              });
+            }
+          } catch {}
+
+          // 5. Enseñanza Paul Washer (limpia, sin miniatura fea)
+          cleanCards.push({
+            id: 'arch-paul-washer-cuerpo',
+            type: 'movie',
+            title: 'Paul Washer — Dones y Unidad en Cristo',
+            titleEs: 'Paul Washer • El Cuerpo de Cristo',
+            year: 'Prédica',
+            rating: 'HD',
+            genre: 'Prédicas y Devocionales',
+            overview: 'Enseñanza expositiva sobre los dones espirituales y la unidad en la iglesia.',
+            poster: 'https://images.unsplash.com/photo-1455390582262-044cdead277a?w=600&q=80',
+            backdrop: 'https://images.unsplash.com/photo-1455390582262-044cdead277a?w=1280&q=80',
+            mp4Url: 'https://archive.org/download/en-el-cuerpo-de-cristo-hay-variedad-predicacion-dones-espirituales-necesidades/En%20el%20cuerpo%20de%20Cristo%20hay%20variedad%20%20Predicaci%C3%B3n%2C%20dones%20espirituales%20y%20necesidades.mp4',
+            hasSpanish: true,
+          });
+        }
+        items = cleanCards;
       } catch {
         items = [];
       }
@@ -1431,12 +1500,14 @@ app.get('/api/catalog', async (req, res) => {
       items = [...curated, ...extraItems.filter((x) => !seen.has(x.id))];
     } else if (custom === 'anime') {
       const curated = skip === 0 ? await fetchCuratedMetas('series', CURATED_ANIME, 'Anime') : [];
-      const offsets = [skip, skip + 50];
+      curated.forEach((c) => { c.hasSpanish = true; });
+      const offsets = [skip, skip + 50, skip + 100];
       const extraMetas = await fetchCinemetaPages('series', 'Animation', offsets);
       const extraItems = extraMetas.map((m) => mapCinemetaItem({ ...m, type: 'series' }, 'Anime'));
-      await enrichWithSpanishTitles(extraItems);
+      const filteredExtra = extraItems.length > 0 ? await filterSpanishAudioItems(extraItems, 24) : [];
+      await enrichWithSpanishTitles(filteredExtra);
       const seen = new Set(curated.map((x) => x.id));
-      items = [...curated, ...extraItems.filter((x) => !seen.has(x.id))];
+      items = [...curated, ...filteredExtra.filter((x) => !seen.has(x.id))];
     } else {
       // Pull up to 8 pages for Comedy so it reaches ~30-36 verified titles; 4 pages for other genres
       const offsets = genre === 'Comedy'
@@ -1450,7 +1521,7 @@ app.get('/api/catalog', async (req, res) => {
     items = items.filter((x) => !BLOCKED_IMDB_IDS.has(x.id));
 
     // Keep only titles with verified Spanish audio OR English + Spanish subtitles (cached 24h on Oracle)
-    if (custom !== 'novelas' && custom !== 'deportes' && custom !== 'noticias' && custom !== 'predicas' && custom !== 'cristianas' && items.length > 0) {
+    if (custom !== 'novelas' && custom !== 'deportes' && custom !== 'noticias' && custom !== 'predicas' && custom !== 'cristianas' && custom !== 'anime' && items.length > 0) {
       const liveItems = items.filter((x) => x.isLive && !deadLiveChannels.has(x.id));
       const vodOnly = items.filter((x) => !x.isLive);
       const filteredVod = vodOnly.length > 0 ? await filterSpanishAudioItems(vodOnly, 36) : [];
