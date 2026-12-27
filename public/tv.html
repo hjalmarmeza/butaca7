@@ -43,17 +43,21 @@
       min-height: 100vh;
     }
     .topbar {
-      position: fixed;
-      top: 0; left: 0; right: 0;
-      z-index: 20;
+      position: sticky;
+      top: 0;
+      z-index: 30;
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 20px 48px;
-      background: linear-gradient(180deg, rgba(8,9,13,0.94) 0%, rgba(8,9,13,0) 100%);
+      gap: 16px;
+      flex-wrap: wrap;
+      padding: 12px 48px;
+      background: rgba(8, 9, 13, 0.92);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid rgba(255,255,255,0.07);
     }
     .brand {
-      font-size: 28px;
+      font-size: 26px;
       font-weight: 800;
       letter-spacing: 1px;
       display: flex;
@@ -61,30 +65,68 @@
       gap: 6px;
     }
     .brand span { color: var(--accent); }
-    .qr-card {
+    .nav-tabs {
       display: flex;
       align-items: center;
-      gap: 14px;
-      background: rgba(18, 21, 30, 0.9);
-      backdrop-filter: blur(12px);
-      border: 1px solid rgba(255,255,255,0.1);
-      padding: 10px 14px;
-      border-radius: 14px;
+      gap: 6px;
+      flex-wrap: wrap;
     }
-    .qr-card img {
-      width: 68px;
-      height: 68px;
-      border-radius: 8px;
+    .nav-tab {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid transparent;
+      padding: 7px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+    .nav-tab:hover, .nav-tab:focus {
+      color: #fff;
+      background: rgba(255,255,255,0.1);
+      border-color: rgba(255,255,255,0.22);
+      outline: none;
+    }
+    .nav-tab.active {
       background: #fff;
-      padding: 4px;
+      color: #08090d;
+      border-color: #fff;
     }
-    .qr-info { font-size: 13px; line-height: 1.4; }
-    .qr-info strong { display: block; font-size: 15px; color: #fff; }
+    .qr-pill-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      background: rgba(255, 255, 255, 0.08);
+      color: #fff;
+      border: 1px solid rgba(255,255,255,0.14);
+      padding: 6px 12px;
+      border-radius: 12px;
+      cursor: pointer;
+      font-size: 12px;
+      text-align: left;
+      transition: all 0.18s ease;
+    }
+    .qr-pill-btn:hover, .qr-pill-btn:focus {
+      background: rgba(229,9,20,0.22);
+      border-color: var(--accent);
+      outline: none;
+    }
+    .qr-pill-btn img {
+      width: 30px;
+      height: 30px;
+      border-radius: 5px;
+      background: #fff;
+      padding: 2px;
+      flex-shrink: 0;
+    }
+    .qr-info { font-size: 12px; line-height: 1.25; }
+    .qr-info strong { display: block; font-size: 12px; color: #fff; }
     .qr-info .room-code {
       font-family: monospace;
       color: #4ade80;
       font-weight: 700;
-      font-size: 14px;
+      font-size: 12px;
     }
     .hero {
       position: relative;
@@ -300,47 +342,38 @@
     .carousel-arrow.right { right: -14px; }
     .carousel-shell.is-expanded .carousel-arrow { display: none; }
     .card {
-      flex: 0 0 185px;
+      flex: 0 0 272px;
       background: var(--surface);
       border-radius: 12px;
       overflow: hidden;
       cursor: pointer;
       transition: transform 0.2s ease, box-shadow 0.2s ease;
-      border: 1px solid rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.07);
     }
     .card:hover, .card:focus {
-      transform: scale(1.05);
-      box-shadow: 0 0 0 3px rgba(229,9,20,0.5), 0 12px 28px rgba(0,0,0,0.65);
+      transform: scale(1.04);
+      box-shadow: 0 0 0 3px rgba(229,9,20,0.6), 0 12px 28px rgba(0,0,0,0.65);
       border-color: var(--accent);
       outline: none;
     }
     .card img {
       width: 100%;
-      aspect-ratio: 2 / 3;
+      aspect-ratio: 16 / 9;
       object-fit: cover;
+      object-position: center 22%;
       display: block;
     }
-    .card-body { padding: 10px 12px 12px; }
+    .card-body { padding: 10px 12px 11px; }
     .card-title-es {
       font-size: 14px;
-      font-weight: 700;
-      color: #fff;
-      margin-bottom: 2px;
-      display: -webkit-box;
-      -webkit-line-clamp: 2;
-      -webkit-box-orient: vertical;
-      overflow: hidden;
-      line-height: 1.25;
-    }
-    .card-title-orig {
-      font-size: 11px;
-      color: #7c8596;
+      font-weight: 600;
+      color: #f8fafc;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      margin-bottom: 4px;
+      line-height: 1.3;
     }
-    .card-meta { font-size: 12px; color: var(--muted); }
+    .card-meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
 
     /* Detail Modal */
     .detail-modal {
@@ -842,6 +875,7 @@
       .hero h1 { font-size: 28px; }
       .hero-dots { right: 16px; bottom: 14px; }
       .categories-wrap { padding: 12px 16px 48px; }
+      .card { flex: 0 0 210px; }
       .mobile-remote-btn { display: inline-block; }
     }
   </style>
@@ -869,21 +903,29 @@
   <header class="topbar">
     <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
       <div class="brand">BUTACA<span>7</span></div>
-      <input id="tv-search-input" type="search" readonly placeholder="🔍 Buscar película, serie o anime... (pulsa OK)" style="background:rgba(18,21,30,0.92);color:#fff;border:1px solid rgba(255,255,255,0.18);padding:8px 14px;border-radius:10px;font-size:14px;width:300px;outline:none;cursor:pointer;" />
-      <button id="btn-open-remote" class="mobile-remote-btn" onclick="location.href='/remote'" style="background:var(--accent);color:#fff;border:none;padding:9px 14px;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;">📱 Abrir Control Remoto</button>
+      <nav class="nav-tabs" id="nav-tabs" aria-label="Secciones">
+        <button class="nav-tab active" data-tab="all">Inicio</button>
+        <button class="nav-tab" data-tab="peliculas">Películas</button>
+        <button class="nav-tab" data-tab="series">Series</button>
+        <button class="nav-tab" data-tab="envivo">En Vivo</button>
+        <button class="nav-tab" data-tab="fe">Fe</button>
+        <button class="nav-tab" data-tab="infantil">Infantil</button>
+      </nav>
     </div>
-    <div class="qr-card">
-      <img id="qr-img" alt="QR Control Remoto" />
-      <div class="qr-info">
-        <strong>Control Remoto</strong>
-        <span>Escanea con tu celular</span><br />
-        Sala: <span class="room-code" id="room-code">------</span>
-        <div id="remote-status" style="color: #9aa3b2; font-size: 12px;">Esperando celular...</div>
-      </div>
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+      <input id="tv-search-input" type="search" readonly placeholder="🔍 Buscar... (pulsa OK)" style="background:rgba(18,21,30,0.92);color:#fff;border:1px solid rgba(255,255,255,0.18);padding:7px 12px;border-radius:10px;font-size:13px;width:220px;outline:none;cursor:pointer;" />
+      <button id="btn-open-remote" class="mobile-remote-btn" onclick="location.href='/remote'" style="background:var(--accent);color:#fff;border:none;padding:8px 12px;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;">📱 Control</button>
+      <button class="qr-pill-btn" id="btn-topbar-qr" onclick="openQrModal()" title="Abrir código QR del mando">
+        <img id="qr-img" alt="QR Mando" />
+        <div class="qr-info">
+          <strong>📱 Mando • <span class="room-code" id="room-code">------</span></strong>
+          <div id="remote-status" style="color: #9aa3b2; font-size: 11px;">Esperando celular...</div>
+        </div>
+      </button>
     </div>
   </header>
 
-  <div id="cert-alert-banner" style="display:none;background:#7c2d12;color:#ffedd5;border-bottom:1px solid #fb923c;padding:12px 24px;text-align:center;font-size:14px;position:relative;z-index:25;padding-top:96px;">
+  <div id="cert-alert-banner" style="display:none;background:#7c2d12;color:#ffedd5;border-bottom:1px solid #fb923c;padding:12px 24px;text-align:center;font-size:14px;position:relative;z-index:25;">
     <span id="cert-alert-text"></span>
     <button onclick="this.parentElement.style.display='none';sessionStorage.setItem('butaca7_cert_dismissed','1');" style="margin-left:14px;background:rgba(0,0,0,0.35);color:#fff;border:1px solid rgba(255,255,255,0.25);padding:4px 10px;border-radius:6px;cursor:pointer;">Entendido</button>
   </div>
@@ -1926,7 +1968,13 @@
         e.preventDefault();
         focusTarget(findSpatialNext(e.key, document), 'nearest');
       } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        const rows = [...document.querySelectorAll('.category-row')].filter((r) => getVisibleCards(r).length > 0 || getRowActionTarget(r));
+        const rows = [...document.querySelectorAll('.category-row')].filter((r) => r.style.display !== 'none' && (getVisibleCards(r).length > 0 || getRowActionTarget(r)));
+        if (e.key === 'ArrowDown' && activeEl?.closest?.('#nav-tabs')) {
+          const heroEl = document.getElementById('hero');
+          const heroPlay = document.getElementById('hero-play');
+          const target = (heroEl && heroEl.style.display !== 'none' && heroPlay) ? heroPlay : (getRowActionTarget(rows[0]) || getVisibleCards(rows[0])[0]);
+          if (focusTarget(target)) { e.preventDefault(); return; }
+        }
         if (e.key === 'ArrowDown' && activeEl?.closest?.('.hero-actions')) {
           const target = getRowActionTarget(rows[0]) || getVisibleCards(rows[0])[0];
           if (focusTarget(target)) { e.preventDefault(); return; }
@@ -1944,8 +1992,12 @@
               const target = prevCards[0] || getRowActionTarget(rows[rowIdx - 1]);
               if (focusTarget(target)) { e.preventDefault(); return; }
             } else {
+              const heroEl = document.getElementById('hero');
               const heroPlay = document.getElementById('hero-play');
-              if (focusTarget(heroPlay)) { e.preventDefault(); return; }
+              const upTarget = (heroEl && heroEl.style.display !== 'none' && heroPlay)
+                ? heroPlay
+                : document.querySelector('#nav-tabs .nav-tab.active');
+              if (focusTarget(upTarget)) { e.preventDefault(); return; }
             }
           }
         }
@@ -2707,10 +2759,10 @@
     document.getElementById('btn-close').addEventListener('click', closePlayer);
 
     function fallbackPoster(title, genre) {
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="450" viewBox="0 0 300 450">
-        <rect width="300" height="450" fill="#131826"/>
-        <text x="150" y="210" fill="#f8fafc" font-family="sans-serif" font-size="20" font-weight="bold" text-anchor="middle">${title.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</text>
-        <text x="150" y="245" fill="#94a3b8" font-family="sans-serif" font-size="13" text-anchor="middle">${(genre || '').split('•')[0].trim()}</text>
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180" viewBox="0 0 320 180">
+        <rect width="320" height="180" fill="#131826"/>
+        <text x="160" y="84" fill="#f8fafc" font-family="sans-serif" font-size="16" font-weight="bold" text-anchor="middle">${title.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</text>
+        <text x="160" y="108" fill="#94a3b8" font-family="sans-serif" font-size="12" text-anchor="middle">${(genre || '').split('•')[0].trim()}</text>
       </svg>`;
       return 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg);
     }
@@ -2761,22 +2813,24 @@
       card.dataset.id = item.id;
 
       const img = document.createElement('img');
-      img.src = item.poster || fallbackPoster(item.titleEs || item.title, item.genre);
+      img.src = item.backdrop || item.poster || fallbackPoster(item.titleEs || item.title, item.genre);
       img.alt = item.titleEs || item.title;
       img.loading = 'lazy';
-      img.onerror = () => { img.onerror = null; img.src = fallbackPoster(item.titleEs || item.title, item.genre); };
+      img.onerror = () => {
+        if (item.poster && img.src !== item.poster) {
+          img.src = item.poster;
+        } else {
+          img.onerror = null;
+          img.src = fallbackPoster(item.titleEs || item.title, item.genre);
+        }
+      };
 
       const body = document.createElement('div');
       body.className = 'card-body';
       const esTitle = item.titleEs || item.title;
-      const origLine = esTitle.toLowerCase() !== item.title.toLowerCase()
-        ? `<div class="card-title-orig">${item.title}</div>`
-        : '';
-      const langBadge = item.hasSpanish ? ' • 🇪🇸' : (item.hasSpanishSub ? ' • 💬 ES' : '');
       body.innerHTML = `
         <div class="card-title-es">${esTitle}</div>
-        ${origLine}
-        <div class="card-meta">${item.year} • ★ ${item.rating}${langBadge}</div>
+        <div class="card-meta">${item.year || ''}</div>
       `;
 
       card.appendChild(img);
@@ -2786,34 +2840,58 @@
     }
 
     const CATEGORIES = [
-      { label: 'Estrenos y Novedades', type: 'movie', custom: 'estrenos' },
-      { label: 'Series en Estreno', type: 'series', custom: 'estrenos' },
-      { label: 'Tendencias en Butaca 7', type: 'movie', genre: '' },
-      { label: 'Películas Cristianas', type: 'movie', custom: 'cristianas' },
-      { label: 'Prédicas y Devocionales', type: 'movie', custom: 'predicas' },
-      { label: 'Acción', type: 'movie', genre: 'Action' },
-      { label: 'Bélicas', type: 'movie', genre: 'War' },
-      { label: 'Aventura y Fantasía', type: 'movie', genre: 'Adventure' },
-      { label: 'Comedia', type: 'movie', genre: 'Comedy' },
-      { label: 'Drama', type: 'movie', genre: 'Drama' },
-      { label: 'Romance', type: 'movie', genre: 'Romance' },
-      { label: 'Deportes', type: 'movie', custom: 'deportes' },
-      { label: 'Noticias del Mundo', type: 'movie', custom: 'noticias' },
-      { label: 'Ciencia y Tecnología', type: 'movie', custom: 'ciencia' },
-      { label: 'Documentales', type: 'movie', custom: 'documentales' },
-      { label: 'Historia y Biografías', type: 'movie', genre: 'History' },
-      { label: 'Música y Conciertos', type: 'movie', genre: 'Music' },
-      { label: 'Misterio y Suspenso', type: 'movie', genre: 'Mystery' },
-      { label: 'Terror', type: 'movie', genre: 'Horror' },
-      { label: 'Ciencia Ficción', type: 'movie', genre: 'Sci-Fi' },
-      { label: 'Películas Policiales y Crimen', type: 'movie', genre: 'Crime' },
-      { label: 'Series Policiales y Crimen (Criminal Minds, CSI...)', type: 'series', genre: 'Crime' },
-      { label: 'Novelas (Brasileras y Mexicanas)', type: 'series', custom: 'novelas' },
-      { label: 'Anime', type: 'series', custom: 'anime' },
-      { label: 'Películas Retro (Clásicos)', type: 'movie', custom: 'retro' },
-      { label: 'Series Retro (Clásicos)', type: 'series', custom: 'retro' },
-      { label: 'Infantil', type: 'movie', genre: 'Family' },
+      { label: 'Estrenos y Novedades', type: 'movie', custom: 'estrenos', tab: 'peliculas' },
+      { label: 'Series en Estreno', type: 'series', custom: 'estrenos', tab: 'series' },
+      { label: 'Tendencias en Butaca 7', type: 'movie', genre: '', tab: 'peliculas' },
+      { label: 'Películas Cristianas', type: 'movie', custom: 'cristianas', tab: 'fe' },
+      { label: 'Prédicas y Devocionales', type: 'movie', custom: 'predicas', tab: 'fe' },
+      { label: 'Acción', type: 'movie', genre: 'Action', tab: 'peliculas' },
+      { label: 'Aventura y Fantasía', type: 'movie', genre: 'Adventure', tab: 'peliculas' },
+      { label: 'Comedia', type: 'movie', genre: 'Comedy', tab: 'peliculas' },
+      { label: 'Drama', type: 'movie', genre: 'Drama', tab: 'peliculas' },
+      { label: 'Romance', type: 'movie', genre: 'Romance', tab: 'peliculas' },
+      { label: 'Bélicas', type: 'movie', genre: 'War', tab: 'peliculas' },
+      { label: 'Deportes', type: 'movie', custom: 'deportes', tab: 'envivo' },
+      { label: 'Noticias del Mundo', type: 'movie', custom: 'noticias', tab: 'envivo' },
+      { label: 'Ciencia y Tecnología', type: 'movie', custom: 'ciencia', tab: 'envivo' },
+      { label: 'Documentales', type: 'movie', custom: 'documentales', tab: 'peliculas' },
+      { label: 'Historia y Biografías', type: 'movie', genre: 'History', tab: 'peliculas' },
+      { label: 'Música y Conciertos', type: 'movie', genre: 'Music', tab: 'fe' },
+      { label: 'Misterio y Suspenso', type: 'movie', genre: 'Mystery', tab: 'peliculas' },
+      { label: 'Terror', type: 'movie', genre: 'Horror', tab: 'peliculas' },
+      { label: 'Ciencia Ficción', type: 'movie', genre: 'Sci-Fi', tab: 'peliculas' },
+      { label: 'Policiales y Crimen', type: 'movie', custom: 'crimen', tab: 'peliculas' },
+      { label: 'Novelas', type: 'series', custom: 'novelas', tab: 'series' },
+      { label: 'Anime', type: 'series', custom: 'anime', tab: 'series' },
+      { label: 'Películas Retro (Clásicos)', type: 'movie', custom: 'retro', tab: 'peliculas' },
+      { label: 'Series Retro (Clásicos)', type: 'series', custom: 'retro', tab: 'series' },
+      { label: 'Infantil', type: 'movie', genre: 'Family', tab: 'infantil' },
     ];
+
+    let activeNavTab = 'all';
+    function applyNavTabFilter(tab = activeNavTab) {
+      activeNavTab = tab;
+      document.querySelectorAll('#nav-tabs .nav-tab').forEach((b) => {
+        b.classList.toggle('active', b.dataset.tab === tab);
+      });
+      const heroEl = document.getElementById('hero');
+      if (heroEl) heroEl.style.display = tab === 'all' ? '' : 'none';
+      const contEl = document.getElementById('continue-row');
+      if (contEl) contEl.style.display = tab === 'all' ? '' : 'none';
+      document.querySelectorAll('.category-row[data-tab-group]').forEach((r) => {
+        const match = tab === 'all' || r.dataset.tabGroup === tab;
+        r.style.display = match ? '' : 'none';
+      });
+    }
+    document.querySelectorAll('#nav-tabs .nav-tab').forEach((btn) => {
+      btn.onclick = () => {
+        applyNavTabFilter(btn.dataset.tab || 'all');
+        if (btn.dataset.tab !== 'all' && typeof window._ensureAllCategoriesLoaded === 'function') {
+          window._ensureAllCategoriesLoaded();
+        }
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      };
+    });
 
     function getClientEsMap() {
       try { return JSON.parse(localStorage.getItem('butaca7_es_titles') || '{}'); } catch { return {}; }
@@ -3096,6 +3174,10 @@
 
           const { row, carousel } = buildCategoryRow(cat.label, () => loadMore(false), btnMore);
           row.dataset.catIndex = String(cat.catIdx);
+          row.dataset.tabGroup = cat.tab || 'peliculas';
+          if (activeNavTab !== 'all' && row.dataset.tabGroup !== activeNavTab) {
+            row.style.display = 'none';
+          }
           uniqueItems.forEach((item) => carousel.appendChild(createCard(item)));
 
           async function loadMore(advanceView = true) {
@@ -3142,8 +3224,10 @@
         return catLoadPromise;
       }
 
+      window._ensureAllCategoriesLoaded = () => loadCategoriesUntil(CATEGORIES.length);
+
       wrap.addEventListener('focusin', (e) => {
-        const rowBlock = e.target.closest('.row-block[data-cat-index]');
+        const rowBlock = e.target.closest('.category-row[data-cat-index]');
         if (!rowBlock) return;
         const idx = Number(rowBlock.dataset.catIndex);
         if (idx >= 2) loadCategoriesUntil(14);

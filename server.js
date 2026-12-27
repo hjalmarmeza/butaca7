@@ -1454,6 +1454,19 @@ app.get('/api/catalog', async (req, res) => {
             isLive: true,
           }))
         : [];
+    } else if (custom === 'crimen') {
+      const offsets = [skip, skip + 50];
+      const [crimeMovies, crimeSeries] = await Promise.all([
+        fetchCinemetaPages('movie', 'Crime', offsets),
+        fetchCinemetaPages('series', 'Crime', offsets),
+      ]);
+      const interleaved = [];
+      const maxLen = Math.max(crimeSeries.length, crimeMovies.length);
+      for (let i = 0; i < maxLen; i++) {
+        if (crimeSeries[i]) interleaved.push(mapCinemetaItem({ ...crimeSeries[i], type: 'series' }, 'Policiales y Crimen'));
+        if (crimeMovies[i]) interleaved.push(mapCinemetaItem({ ...crimeMovies[i], type: 'movie' }, 'Policiales y Crimen'));
+      }
+      items = interleaved;
     } else if (custom === 'novelas') {
       items = skip === 0 ? await fetchCuratedMetas('series', CURATED_NOVELAS, 'Novelas') : [];
     } else if (custom === 'retro') {
@@ -2702,7 +2715,7 @@ server.listen(PORT, () => {
   // Background pre-warmer so all 16 categories stay warm 24/7 (<100ms on TV)
   const warmCats = [
     'type=movie&custom=estrenos', 'type=series&custom=estrenos', 'type=movie',
-    'type=series&genre=Crime', 'type=movie&custom=cristianas', 'type=movie&custom=predicas', 'type=series&custom=novelas',
+    'type=movie&custom=crimen', 'type=movie&custom=cristianas', 'type=movie&custom=predicas', 'type=series&custom=novelas',
     'type=movie&custom=retro', 'type=series&custom=retro', 'type=series&custom=anime',
     'type=movie&genre=Action', 'type=movie&genre=Crime', 'type=movie&genre=Horror',
     'type=movie&genre=War', 'type=movie&genre=Drama', 'type=movie&genre=Sci-Fi', 'type=movie&genre=Comedy',
