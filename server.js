@@ -297,6 +297,8 @@ const CURATED_RETRO_SERIES = [
   { id: 'tt0096542', titleEs: 'Guardianes de la bahía (1989)' },
   { id: 'tt0108757', titleEs: 'Sala de emergencias ER (1994)' },
   { id: 'tt0158552', titleEs: 'Hechiceras / Charmed (1998)' },
+  { id: 'tt0071007', titleEs: 'La Familia Ingalls (1974)' },
+  { id: 'tt0086730', titleEs: 'Camino al Cielo (1984)' },
 ];
 
 const CURATED_ANIME = [
@@ -318,6 +320,11 @@ const CURATED_ANIME = [
   { id: 'tt4508902', titleEs: 'One-Punch Man' },
   { id: 'tt5626028', titleEs: 'My Hero Academia' },
   { id: 'tt13706018', titleEs: 'Spy x Family' },
+  { id: 'tt0088595', titleEs: 'Robotech (1985)' },
+  { id: 'tt0088631', titleEs: 'ThunderCats (1985)' },
+  { id: 'tt0126158', titleEs: 'He-Man y los Amos del Universo (1983)' },
+  { id: 'tt0053502', titleEs: 'Los Picapiedra (1960)' },
+  { id: 'tt0103359', titleEs: 'Batman: La serie animada (1992)' },
 ];
 
 const CURATED_SPORTS = [
@@ -1485,15 +1492,17 @@ app.get('/api/catalog', async (req, res) => {
       const curated = skip === 0
         ? await fetchCuratedMetas(type, type === 'series' ? CURATED_RETRO_SERIES : CURATED_RETRO_MOVIES, type === 'series' ? 'Series Retro' : 'Películas Retro')
         : [];
+      curated.forEach((c) => { c.hasSpanish = true; });
       const offsets = [skip, skip + 50];
       const extraMetas = (await fetchCinemetaPages(type, '', offsets)).filter((m) => {
         const y = parseInt((m.releaseInfo || '').slice(0, 4), 10);
         return y > 1940 && y <= 1999;
       });
       const extraItems = extraMetas.map((m) => mapCinemetaItem({ ...m, type }, type === 'series' ? 'Series Retro' : 'Películas Retro'));
-      await enrichWithSpanishTitles(extraItems);
+      const filteredExtra = extraItems.length > 0 ? await filterSpanishAudioItems(extraItems, 24) : [];
+      await enrichWithSpanishTitles(filteredExtra);
       const seen = new Set(curated.map((x) => x.id));
-      items = [...curated, ...extraItems.filter((x) => !seen.has(x.id))];
+      items = [...curated, ...filteredExtra.filter((x) => !seen.has(x.id))];
     } else if (custom === 'anime') {
       const curated = skip === 0 ? await fetchCuratedMetas('series', CURATED_ANIME, 'Anime') : [];
       curated.forEach((c) => { c.hasSpanish = true; });
@@ -1602,7 +1611,7 @@ app.get('/api/catalog', async (req, res) => {
     items = items.filter((x) => !BLOCKED_IMDB_IDS.has(x.id));
 
     // Keep only titles with verified Spanish audio OR English + Spanish subtitles (cached 24h on Oracle)
-    if (custom !== 'novelas' && custom !== 'deportes' && custom !== 'noticias' && custom !== 'predicas' && custom !== 'cristianas' && custom !== 'anime' && items.length > 0) {
+    if (custom !== 'novelas' && custom !== 'deportes' && custom !== 'noticias' && custom !== 'predicas' && custom !== 'cristianas' && custom !== 'anime' && custom !== 'retro' && items.length > 0) {
       const directItems = items.filter((x) => (x.isLive && !deadLiveChannels.has(x.id)) || x.mp4Url || (Array.isArray(x.archiveEpisodes) && x.archiveEpisodes.length > 0));
       const vodOnly = items.filter((x) => !x.isLive && !x.mp4Url && !(Array.isArray(x.archiveEpisodes) && x.archiveEpisodes.length > 0));
       const filteredVod = vodOnly.length > 0 ? await filterSpanishAudioItems(vodOnly, 36) : [];
