@@ -1432,7 +1432,7 @@
       }
     }
 
-    function tryNextSource() {
+    function tryNextSource(resumeAt = 0) {
       if (currentStreamIdx + 1 < currentStreams.length) {
         currentStreamIdx += 1;
         selectedAudioIdx = null;
@@ -1440,7 +1440,8 @@
         buttons.forEach((b, idx) => b.classList.toggle('active', idx === currentStreamIdx));
         playerStatus.classList.remove('visible');
         showPlayerOrb(true);
-        selectTorrentStream(currentStreams[currentStreamIdx]);
+        pendingSeekTime = resumeAt || 0;
+        selectTorrentStream(currentStreams[currentStreamIdx], resumeAt || 0, null);
       } else {
         playerStatus.textContent = 'No se pudo iniciar la reproducción en ninguna fuente disponible.';
         playerStatus.classList.add('visible');
@@ -1449,14 +1450,30 @@
 
     let waitingTimer = null;
     let lastWatchPos = -1;
+    let lastBufferedEnd = -1;
     let lastProgressAt = Date.now();
+    let playingSinceAt = 0;
     let isRecoveringPlayback = false;
+
+    function getBufferedEnd() {
+      try {
+        if (!video.buffered || video.buffered.length === 0) return -1;
+        return video.buffered.end(video.buffered.length - 1);
+      } catch { return -1; }
+    }
 
     function recoverCurrentPlayback(reasonText = 'Reconectando stream en el punto actual...') {
       const activeStream = currentStreams[currentStreamIdx];
       if (!activeStream || isRecoveringPlayback) return false;
-      if (midPlayRetryCount >= 3) {
-        playerStatus.textContent = 'Se interrumpió el video. Elige otra Fuente arriba (preferible MP4) o Cerrar.';
+      const atSec = Math.floor(getAbsoluteTime());
+      if (midPlayRetryCount >= 2) {
+        const nextStream = currentStreams[currentStreamIdx + 1];
+        if (nextStream && (!activeStream.isSpanish || nextStream.isSpanish)) {
+          midPlayRetryCount = 0;
+          tryNextSource(atSec);
+          return true;
+        }
+        playerStatus.textContent = 'Se interrumpió el video. Elige otra Fuente arriba o intenta de nuevo.';
         playerStatus.classList.add('visible');
         return false;
       }
@@ -1464,7 +1481,6 @@
       midPlayRetryCount += 1;
       playerStatus.textContent = reasonText;
       playerStatus.classList.add('visible');
-      const atSec = Math.floor(getAbsoluteTime());
       selectTorrentStream(activeStream, atSec, selectedAudioIdx, true).finally(() => {
         isRecoveringPlayback = false;
         lastProgressAt = Date.now();
@@ -1473,25 +1489,39 @@
     }
 
     setInterval(() => {
-      if (!overlay.classList.contains('active') || !hasPlaybackStarted || video.paused || video.ended || isRecoveringPlayback) {
+      if (!overlay.classList.contains('active') || !hasPlaybackStarted || video.paused || video.ended || isRecoveringPlayback || video.seeking) {
         lastWatchPos = video.currentTime || 0;
+        lastBufferedEnd = getBufferedEnd();
         lastProgressAt = Date.now();
         return;
       }
       const cur = video.currentTime || 0;
+      const bufEnd = getBufferedEnd();
       if (Math.abs(cur - lastWatchPos) >= 0.3) {
         lastWatchPos = cur;
+        lastBufferedEnd = bufEnd;
         lastProgressAt = Date.now();
-      } else if (Date.now() - lastProgressAt >= 8500) {
-        recoverCurrentPlayback(`Reanudando en ${formatTime(getAbsoluteTime())}...`);
+        if (playingSinceAt > 0 && Date.now() - playingSinceAt >= 20000) {
+          midPlayRetryCount = 0;
+        }
+      } else if (isDirectMp4Playback && bufEnd > lastBufferedEnd + 0.5) {
+        // Direct MP4 is still actively receiving data into the browser buffer; don't reset the stream
+        lastBufferedEnd = bufEnd;
+        lastProgressAt = Date.now();
+      } else {
+        const stallMs = isDirectMp4Playback ? 20000 : 10000;
+        if (Date.now() - lastProgressAt >= stallMs) {
+          recoverCurrentPlayback(`Reanudando en ${formatTime(getAbsoluteTime())}...`);
+        }
       }
     }, 2000);
 
     video.addEventListener('playing', () => {
       clearTimeout(waitingTimer);
       hasPlaybackStarted = true;
-      midPlayRetryCount = 0;
+      if (!playingSinceAt) playingSinceAt = Date.now();
       lastWatchPos = video.currentTime || 0;
+      lastBufferedEnd = getBufferedEnd();
       lastProgressAt = Date.now();
       playerStatus.classList.remove('visible');
     });
@@ -2389,6 +2419,8 @@
         hasPlaybackStarted = false;
         midPlayRetryCount = 0;
       }
+      playingSinceAt = 0;
+      lastProgressAt = Date.now();
       hlsSeekOffset = seekSec || 0;
       if (audioIdx === null) {
         selectedAudioIdx = null;

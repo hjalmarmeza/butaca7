@@ -653,16 +653,10 @@ async function resolveStreamsForId(type, id, fastMode = false) {
       return true;
     })
     .map(({ s, infoHash }) => {
-      const desc = (s.description || s.title || '').replace(/\n+/g, ' ').trim();
-      const filename = s.behaviorHints?.filename || '';
+      const { desc, filename, isSpanish } = analyzeStreamSpanish(s);
       const seeds = parseSeeds(desc);
       const isCached = Boolean(s.url && /⚡|comet/i.test(`${s.name || ''} ${s.behaviorHints?.bingeGroup || ''}`));
       const label = `${(s.name || 'Stream').replace(/\n+/g, ' ')} • ${(filename || desc).slice(0, 65)}`;
-      const isSubbedOnly = /\b(vose|subtitulad[oa]s?|subt[ií]tulos?|sub\.?esp|subs?\.?esp)\b/i.test(`${desc} ${filename}`)
-        && !/\b(dual|latino|castellano)\b|español\s*audio/i.test(`${desc} ${filename}`);
-      const cleanedAudioText = `${s.name || ''} ${desc} ${filename}`
-        .replace(/\b(vose|subtitulad[oa]s?|subt[ií]tulos?|subs?)\s*[:.\-]?\s*(esp|spa|espa[ñn]ol|spanish|lat|latino)?/gi, ' ');
-      const isSpanish = !isSubbedOnly && /\b(lat|spa|esp)\b|latino|español|spanish|castellano|🇪🇸|🇲🇽|🇦🇷|🇨🇴/i.test(cleanedAudioText);
 
       if (s.url) {
         streamDirectUrlMap.set(infoHash, { url: s.url, filename: filename || 'video.mkv' });
@@ -1664,21 +1658,45 @@ function parseSeeds(text) {
   return m ? parseInt(m[1], 10) : 1;
 }
 
+const SUB_LANG_TOKEN_RE = '(?:forz(?:ado)?|forced|vose|esp|spa|eng|ing|rus|ukr|ita|ger|deu|fre|fra|por|pt|br|lat|latino|espa[ñn]ol|spanish|castellano|us|uk|de|fr|nl|dut|pl|pol|cs|cze|hu|hun|bg|bul|ro|ron|sr|srp|hr|hrv|da|dan|sv|swe|no|nor|fi|fin|tr|tur|ar|ara|he|heb|id|ind|ms|may|th|tha|ja|jpn|ko|kor|zh|chi|vi|vie|alb|mac|slv|gre|ell|y|and)';
+const SUB_CLAUSE_RE = new RegExp(`\\b(?:multi[\\s._-]*subs?|vose|subtitulad[oa]s?|subt[ií]tulos?|subt|subs?)\\b(?:[\\s:./(\\[\\]-]+${SUB_LANG_TOKEN_RE}\\b)*\\)?`, 'gi');
+const EXPLICIT_SPA_AUDIO_RE = /\b(lat|spa|esp|cast|castellano)\b|latino|español|spanish|🇲🇽|🇦🇷|🇨🇴/i;
+const MULTI_AUDIO_HINT_RE = /\b(dubbed|multi[\s._-]*audio|dual[\s._-]*audio|dual)\b/i;
+const FOREIGN_FLAGS_RE = /🇬🇧|🇺🇸|🇷🇺|🇯🇵|🇩🇪|🇫🇷|🇮🇹|🇵🇹|🇺🇦|🇰🇷|🇨🇳|🇮🇳|🇳🇱|🇵🇱|🇨🇿|🇭🇺|🇸🇪|🇳🇴|🇹🇷|🇸🇦|🇮🇩|🇹🇭/;
+
+function analyzeStreamSpanish(s) {
+  const desc = (s.description || s.title || '').replace(/\n+/g, ' ').trim();
+  const filename = s.behaviorHints?.filename || '';
+  const combined = `${s.name || ''} ${desc} ${filename}`;
+  const cleanedRaw = combined.replace(SUB_CLAUSE_RE, ' ');
+  const isMultiSubTagged = /\bmulti[\s._-]*subs?\b/i.test(combined) && !MULTI_AUDIO_HINT_RE.test(cleanedRaw);
+  const hasForeignFlags = FOREIGN_FLAGS_RE.test(cleanedRaw);
+  const hasExplicitAudioTag = EXPLICIT_SPA_AUDIO_RE.test(cleanedRaw) || MULTI_AUDIO_HINT_RE.test(cleanedRaw);
+  const cleaned = (hasForeignFlags && !hasExplicitAudioTag) || isMultiSubTagged
+    ? cleanedRaw.replace(/🇪🇸/g, ' ')
+    : cleanedRaw;
+  const isSubbedOnly = (/\b(vose|subtitulad[oa]s?|subt[ií]tulos?|sub\.?esp|subs?\.?esp)\b/i.test(combined) || isMultiSubTagged)
+    && !/\b(dual|latino|castellano)\b|español\s*audio|\bmulti[\s._-]*audio\b/i.test(cleanedRaw);
+  const isSpanish = !isSubbedOnly && /\b(lat|spa|esp)\b|latino|español|spanish|castellano|🇪🇸|🇲🇽|🇦🇷|🇨🇴/i.test(cleaned);
+  return { desc, filename, cleaned, isSpanish, isSubbedOnly };
+}
+
 function scoreStream(s, isCached = false) {
+  const { cleaned, isSpanish } = analyzeStreamSpanish(s);
   const text = `${s.name || ''} ${s.description || ''} ${s.title || ''} ${s.behaviorHints?.filename || ''}`.toLowerCase();
-  const cleaned = text.replace(/\b(vose|subtitulad[oa]s?|subt[ií]tulos?|subs?)\s*[:.\-]?\s*(esp|spa|espa[ñn]ol|spanish|lat|latino)?/gi, ' ');
+  const cleanedLower = cleaned.toLowerCase();
   const seeds = parseSeeds(text);
   if (seeds === 0 && !isCached) return -1000;
 
-  const isLat = /latino|latinoam|🇲🇽|🇦🇷|🇨🇴|\blat\b/.test(cleaned);
-  const isSpa = /castellano|español|spanish|🇪🇸|\besp\b|\bspa\b/.test(cleaned);
-  const hasSpanish = isLat || isSpa;
-  const hasOtherLang = /english|\beng\b|🇬🇧|🇺🇸|russian|\brus\b|🇷🇺|ukrainian|\bukr\b|🇺🇦|\bmulti\b|\bdual\b/.test(cleaned);
+  const isLat = /latino|latinoam|🇲🇽|🇦🇷|🇨🇴|\blat\b/.test(cleanedLower);
+  const isSpa = isSpanish && /castellano|español|spanish|🇪🇸|\besp\b|\bspa\b/.test(cleanedLower);
+  const hasSpanish = isSpanish;
+  const hasOtherLang = /english|\beng\b|🇬🇧|🇺🇸|russian|\brus\b|🇷🇺|ukrainian|\bukr\b|🇺🇦|\bmulti\b|\bdual\b/.test(cleanedLower);
   const isPureSpanish = hasSpanish && !hasOtherLang;
 
   let score = hasSpanish ? 600 : -400;
   if (isPureSpanish) score += 200;
-  if (!hasSpanish && /russian|\brus\b|🇷🇺|ukrainian|\bukr\b|🇺🇦/.test(cleaned)) score -= 300;
+  if (!hasSpanish && /russian|\brus\b|🇷🇺|ukrainian|\bukr\b|🇺🇦/.test(cleanedLower)) score -= 300;
   if (isCached) score += hasDebrid() ? 450 : 150;
   if (isLat) score += 60;
   if (isSpa) score += 40;
@@ -2127,8 +2145,8 @@ async function startHlsFromInput(inputSource, filename, seekSec = 0, explicitAud
 const directProxyMap = new Map();
 function registerDirectProxy(mediaUrl) {
   const id = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
-  directProxyMap.set(id, { url: mediaUrl, expiresAt: Date.now() + 6 * 3600 * 1000 });
-  if (directProxyMap.size > 100) {
+  directProxyMap.set(id, { url: mediaUrl, expiresAt: Date.now() + 12 * 3600 * 1000 });
+  if (directProxyMap.size > 500) {
     const now = Date.now();
     for (const [k, v] of directProxyMap.entries()) {
       if (v.expiresAt < now) directProxyMap.delete(k);
@@ -2140,26 +2158,149 @@ function registerDirectProxy(mediaUrl) {
 app.get('/api/proxy-mp4', async (req, res) => {
   const entry = directProxyMap.get(String(req.query.id || ''));
   if (!entry) return res.status(404).end();
+
+  let clientClosed = false;
+  let activeController = null;
+  let activeNodeStream = null;
+  const cleanup = () => {
+    clientClosed = true;
+    try { activeController?.abort(); } catch {}
+    try { activeNodeStream?.destroy(); } catch {}
+  };
+  req.on('close', cleanup);
+  res.on('error', cleanup);
+
+  const rangeMatch = typeof req.headers.range === 'string'
+    ? req.headers.range.match(/^bytes=(\d+)-(\d*)$/i)
+    : null;
+  const initialStart = rangeMatch ? Number(rangeMatch[1]) : 0;
+  const requestedEnd = rangeMatch && rangeMatch[2] !== '' ? Number(rangeMatch[2]) : null;
+  let bytesSent = 0;
+  let expectedBytes = null;
+  let headersSent = false;
+
   try {
-    const headers = {};
-    if (req.headers.range) headers.Range = req.headers.range;
-    const upstream = await fetch(entry.url, { headers });
-    if (!upstream.ok && upstream.status !== 206) {
-      return res.status(upstream.status).end();
+    if (req.method === 'HEAD') {
+      activeController = new AbortController();
+      const headUpstream = await fetch(entry.url, {
+        method: 'HEAD',
+        headers: req.headers.range ? { Range: req.headers.range } : {},
+        signal: activeController.signal,
+      });
+      if (!headUpstream.ok && headUpstream.status !== 206) {
+        return res.status(headUpstream.status).end();
+      }
+      res.status(headUpstream.status);
+      for (const h of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
+        const val = headUpstream.headers.get(h);
+        if (val) res.setHeader(h, val);
+      }
+      if (!res.getHeader('accept-ranges')) res.setHeader('Accept-Ranges', 'bytes');
+      return res.end();
     }
-    res.status(upstream.status);
-    for (const h of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
-      const val = upstream.headers.get(h);
-      if (val) res.setHeader(h, val);
-    }
-    if (!res.getHeader('accept-ranges')) res.setHeader('Accept-Ranges', 'bytes');
-    if (!upstream.body) return res.end();
+
     const { Readable } = require('stream');
-    const nodeStream = Readable.fromWeb(upstream.body);
-    req.on('close', () => { try { nodeStream.destroy(); } catch {} });
-    nodeStream.pipe(res);
+    for (let attempt = 0; attempt < 5 && !clientClosed; attempt += 1) {
+      const nextStart = initialStart + bytesSent;
+      const rangeHeader = (rangeMatch || bytesSent > 0)
+        ? `bytes=${nextStart}-${requestedEnd !== null ? requestedEnd : ''}`
+        : undefined;
+
+      activeController = new AbortController();
+      let stallTimer = setTimeout(() => {
+        try { activeController?.abort(); } catch {}
+      }, 25000);
+
+      let upstream;
+      try {
+        upstream = await fetch(entry.url, {
+          headers: rangeHeader ? { Range: rangeHeader } : {},
+          signal: activeController.signal,
+        });
+      } catch {
+        clearTimeout(stallTimer);
+        if (clientClosed || headersSent && attempt >= 4) break;
+        await new Promise((r) => setTimeout(r, 400));
+        continue;
+      }
+
+      if (!upstream.ok && upstream.status !== 206) {
+        clearTimeout(stallTimer);
+        if (!headersSent) return res.status(upstream.status).end();
+        break;
+      }
+
+      if (!headersSent) {
+        headersSent = true;
+        res.status(upstream.status);
+        for (const h of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
+          const val = upstream.headers.get(h);
+          if (val) res.setHeader(h, val);
+        }
+        if (!res.getHeader('accept-ranges')) res.setHeader('Accept-Ranges', 'bytes');
+        const cr = upstream.headers.get('content-range');
+        const crMatch = cr && cr.match(/^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i);
+        if (crMatch) {
+          expectedBytes = Number(crMatch[2]) - Number(crMatch[1]) + 1;
+        } else {
+          const cl = Number(upstream.headers.get('content-length') || 0);
+          if (cl > 0) expectedBytes = cl;
+        }
+      }
+
+      if (!upstream.body) {
+        clearTimeout(stallTimer);
+        break;
+      }
+
+      const nodeStream = Readable.fromWeb(upstream.body);
+      activeNodeStream = nodeStream;
+      nodeStream.on('error', () => {});
+
+      let attemptErrored = false;
+      try {
+        for await (const chunk of nodeStream) {
+          clearTimeout(stallTimer);
+          if (clientClosed || res.destroyed) break;
+          bytesSent += chunk.length;
+          if (!res.write(chunk)) {
+            await new Promise((resolve) => {
+              if (clientClosed || res.destroyed) return resolve();
+              const done = () => {
+                res.off('drain', done);
+                res.off('close', done);
+                resolve();
+              };
+              res.once('drain', done);
+              res.once('close', done);
+            });
+          }
+          if (clientClosed || res.destroyed) break;
+          stallTimer = setTimeout(() => {
+            try { activeController?.abort(); } catch {}
+          }, 25000);
+        }
+      } catch {
+        attemptErrored = true;
+      } finally {
+        clearTimeout(stallTimer);
+        try { nodeStream.destroy(); } catch {}
+        if (activeNodeStream === nodeStream) activeNodeStream = null;
+      }
+
+      if (clientClosed || res.destroyed) break;
+      if (expectedBytes !== null && bytesSent >= expectedBytes) break;
+      if (!attemptErrored && expectedBytes === null) break;
+      await new Promise((r) => setTimeout(r, 350));
+    }
+
+    if (!headersSent && !clientClosed) {
+      return res.status(502).end();
+    }
+    if (!res.writableEnded) res.end();
   } catch {
-    if (!res.headersSent) res.status(502).end();
+    if (!headersSent && !res.writableEnded) res.status(502).end();
+    else if (!res.writableEnded) res.end();
   }
 });
 
