@@ -1012,6 +1012,35 @@
     </div>
   </div>
 
+  <!-- Family PIN Lock Overlay -->
+  <div id="pin-gate" style="display:none;position:fixed;inset:0;z-index:9999;background:radial-gradient(circle at 50% 35%,rgba(229,9,20,0.18),#06070b 65%);align-items:center;justify-content:center;padding:24px;">
+    <div style="background:rgba(16,19,28,0.96);border:1px solid rgba(255,255,255,0.14);border-radius:22px;padding:30px 28px;max-width:360px;width:100%;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,0.75);">
+      <div style="font-size:26px;font-weight:900;letter-spacing:-0.8px;margin-bottom:6px;">BUTACA<span style="color:#e50914;margin-left:4px;">7</span></div>
+      <div style="font-size:14px;color:#9aa3b2;margin-bottom:20px;">Sala privada • Ingresa el PIN familiar</div>
+      <div id="pin-dots" style="display:flex;justify-content:center;gap:14px;margin-bottom:14px;">
+        <span class="pin-dot" style="width:16px;height:16px;border-radius:50%;border:2px solid rgba(255,255,255,0.35);background:transparent;transition:background 0.15s,border-color 0.15s;"></span>
+        <span class="pin-dot" style="width:16px;height:16px;border-radius:50%;border:2px solid rgba(255,255,255,0.35);background:transparent;transition:background 0.15s,border-color 0.15s;"></span>
+        <span class="pin-dot" style="width:16px;height:16px;border-radius:50%;border:2px solid rgba(255,255,255,0.35);background:transparent;transition:background 0.15s,border-color 0.15s;"></span>
+        <span class="pin-dot" style="width:16px;height:16px;border-radius:50%;border:2px solid rgba(255,255,255,0.35);background:transparent;transition:background 0.15s,border-color 0.15s;"></span>
+      </div>
+      <div id="pin-error" style="min-height:20px;font-size:13px;color:#f87171;margin-bottom:12px;"></div>
+      <div id="pin-keypad" style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;">
+        <button type="button" class="btn-info pin-key" data-digit="1" style="padding:14px;font-size:20px;font-weight:700;border-radius:12px;">1</button>
+        <button type="button" class="btn-info pin-key" data-digit="2" style="padding:14px;font-size:20px;font-weight:700;border-radius:12px;">2</button>
+        <button type="button" class="btn-info pin-key" data-digit="3" style="padding:14px;font-size:20px;font-weight:700;border-radius:12px;">3</button>
+        <button type="button" class="btn-info pin-key" data-digit="4" style="padding:14px;font-size:20px;font-weight:700;border-radius:12px;">4</button>
+        <button type="button" class="btn-info pin-key" data-digit="5" style="padding:14px;font-size:20px;font-weight:700;border-radius:12px;">5</button>
+        <button type="button" class="btn-info pin-key" data-digit="6" style="padding:14px;font-size:20px;font-weight:700;border-radius:12px;">6</button>
+        <button type="button" class="btn-info pin-key" data-digit="7" style="padding:14px;font-size:20px;font-weight:700;border-radius:12px;">7</button>
+        <button type="button" class="btn-info pin-key" data-digit="8" style="padding:14px;font-size:20px;font-weight:700;border-radius:12px;">8</button>
+        <button type="button" class="btn-info pin-key" data-digit="9" style="padding:14px;font-size:20px;font-weight:700;border-radius:12px;">9</button>
+        <button type="button" class="btn-info pin-key" data-action="back" style="padding:14px;font-size:18px;font-weight:700;border-radius:12px;">⌫</button>
+        <button type="button" class="btn-info pin-key" data-digit="0" style="padding:14px;font-size:20px;font-weight:700;border-radius:12px;">0</button>
+        <button type="button" class="btn-play pin-key" data-action="submit" style="padding:14px;font-size:16px;font-weight:800;border-radius:12px;">OK</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Debrid Config Modal -->
   <div class="detail-modal" id="debrid-modal">
     <div style="background:var(--surface);border:1px solid rgba(255,255,255,0.12);border-radius:16px;padding:28px;max-width:460px;width:100%;">
@@ -1087,6 +1116,8 @@
 
   <script>
     function focusInitialHero(force = false) {
+      const pinGate = document.getElementById('pin-gate');
+      if (pinGate && pinGate.classList.contains('active')) return;
       const heroPlay = document.getElementById('hero-play');
       const splash = document.getElementById('intro-splash');
       if (heroPlay && (!splash || splash.classList.contains('done'))) {
@@ -1849,6 +1880,31 @@
 
     window.addEventListener('keydown', (e) => {
       const activeEl = document.activeElement;
+      const pinGateEl = document.getElementById('pin-gate');
+      if (pinGateEl && pinGateEl.classList.contains('active')) {
+        if (/^[0-9]$/.test(e.key)) {
+          e.preventDefault();
+          window._handlePinDigit?.(e.key);
+          return;
+        }
+        if (e.key === 'Backspace' || e.key === 'Delete') {
+          e.preventDefault();
+          window._handlePinBackspace?.();
+          return;
+        }
+        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          const n = findSpatialNext(e.key, pinGateEl);
+          if (n) n.focus();
+          return;
+        }
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          if (activeEl && pinGateEl.contains(activeEl) && activeEl.tagName === 'BUTTON') activeEl.click();
+          else window._submitPin?.();
+        }
+        return;
+      }
       const tag = activeEl?.tagName;
       if (tag === 'INPUT' && activeEl.type !== 'range' && !activeEl.readOnly) {
         if (e.key === 'ArrowDown' || e.key === 'Escape' || e.keyCode === 10009 || e.key === 'Enter') {
@@ -3343,8 +3399,98 @@
       setTimeout(() => loadCategoriesUntil(CATEGORIES.length), 1200);
     }
 
-    connectWS();
-    loadCatalog();
+    async function bootAppWithPinGate() {
+      const gate = document.getElementById('pin-gate');
+      const dots = [...document.querySelectorAll('#pin-dots .pin-dot')];
+      const errEl = document.getElementById('pin-error');
+      let pinValue = '';
+      let isChecking = false;
+
+      const renderDots = () => {
+        dots.forEach((d, idx) => {
+          const filled = idx < pinValue.length;
+          d.style.background = filled ? '#e50914' : 'transparent';
+          d.style.borderColor = filled ? '#e50914' : 'rgba(255,255,255,0.35)';
+        });
+      };
+
+      const startUnlockedApp = () => {
+        if (gate) {
+          gate.classList.remove('active');
+          gate.style.display = 'none';
+        }
+        connectWS();
+        loadCatalog();
+      };
+
+      const submitPin = async () => {
+        if (isChecking || pinValue.length < 4) return;
+        isChecking = true;
+        errEl.textContent = '';
+        try {
+          const r = await fetch('/api/auth/unlock', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pin: pinValue }),
+          });
+          const d = await r.json().catch(() => ({}));
+          if (r.ok && d.ok) {
+            startUnlockedApp();
+            return;
+          }
+          pinValue = '';
+          renderDots();
+          errEl.textContent = d.error || 'PIN incorrecto.';
+        } catch {
+          errEl.textContent = 'Error de conexión con el servidor.';
+        } finally {
+          isChecking = false;
+        }
+      };
+
+      window._handlePinDigit = (digit) => {
+        if (isChecking || pinValue.length >= 4) return;
+        errEl.textContent = '';
+        pinValue += digit;
+        renderDots();
+        if (pinValue.length === 4) submitPin();
+      };
+      window._handlePinBackspace = () => {
+        if (isChecking || !pinValue.length) return;
+        pinValue = pinValue.slice(0, -1);
+        renderDots();
+      };
+      window._submitPin = submitPin;
+
+      document.querySelectorAll('#pin-keypad .pin-key').forEach((btn) => {
+        btn.onclick = () => {
+          const digit = btn.dataset.digit;
+          const action = btn.dataset.action;
+          if (digit !== undefined) window._handlePinDigit(digit);
+          else if (action === 'back') window._handlePinBackspace();
+          else if (action === 'submit') submitPin();
+        };
+      });
+
+      try {
+        const st = await (await fetch('/api/auth/status', { cache: 'no-store' })).json();
+        if (!st.required || st.authenticated) {
+          startUnlockedApp();
+          return;
+        }
+      } catch {
+        startUnlockedApp();
+        return;
+      }
+
+      if (gate) {
+        gate.style.display = 'flex';
+        gate.classList.add('active');
+        setTimeout(() => document.querySelector('#pin-keypad .pin-key')?.focus(), 50);
+      }
+    }
+
+    bootAppWithPinGate();
   </script>
 </body>
 </html>

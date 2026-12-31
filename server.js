@@ -1,4 +1,5 @@
 const { spawn, execSync } = require('child_process');
+const crypto = require('crypto');
 const express = require('express');
 const fs = require('fs');
 const http = require('http');
@@ -455,6 +456,67 @@ for (const list of [CURATED_CHRISTIAN, CURATED_NOVELAS, CURATED_RETRO_MOVIES, CU
   for (const item of list) titleEsCache.set(item.id, item.titleEs);
 }
 
+const ACCESS_PIN = String(process.env.ACCESS_PIN || '').trim();
+const AUTH_COOKIE_NAME = 'b7_auth';
+const AUTH_COOKIE_TTL_SEC = 365 * 24 * 3600;
+const authAttempts = new Map();
+
+function getAuthSecret() {
+  return process.env.AUTH_SECRET || crypto
+    .createHash('sha256')
+    .update(`${ACCESS_PIN}|${debridConfig.torboxKey}|${debridConfig.realDebridToken}|butaca7-family`)
+    .digest('hex');
+}
+
+function sha256Buf(val) {
+  return crypto.createHash('sha256').update(String(val || '')).digest();
+}
+
+function parseCookies(req) {
+  const out = {};
+  const raw = req?.headers?.cookie;
+  if (!raw || typeof raw !== 'string') return out;
+  raw.split(';').forEach((part) => {
+    const idx = part.indexOf('=');
+    if (idx <= 0) return;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    try { out[k] = decodeURIComponent(v); } catch { out[k] = v; }
+  });
+  return out;
+}
+
+function createAuthToken() {
+  const issuedAt = String(Date.now());
+  const sig = crypto.createHmac('sha256', getAuthSecret()).update(issuedAt).digest('hex');
+  return `${issuedAt}.${sig}`;
+}
+
+function verifyAuthToken(token) {
+  if (!ACCESS_PIN) return true;
+  if (!token || typeof token !== 'string') return false;
+  const dot = token.indexOf('.');
+  if (dot <= 0) return false;
+  const issuedAt = token.slice(0, dot);
+  const sig = token.slice(dot + 1);
+  if (!/^\d+$/.test(issuedAt) || !/^[0-9a-f]{64}$/i.test(sig)) return false;
+  const ts = Number(issuedAt);
+  const now = Date.now();
+  if (!Number.isFinite(ts) || ts > now + 300000 || (now - ts) > AUTH_COOKIE_TTL_SEC * 1000) return false;
+  const expected = crypto.createHmac('sha256', getAuthSecret()).update(issuedAt).digest('hex');
+  try {
+    return crypto.timingSafeEqual(Buffer.from(sig, 'hex'), Buffer.from(expected, 'hex'));
+  } catch {
+    return false;
+  }
+}
+
+function isRequestAuthenticated(req) {
+  if (!ACCESS_PIN) return true;
+  const cookies = parseCookies(req);
+  return verifyAuthToken(cookies[AUTH_COOKIE_NAME]);
+}
+
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -462,6 +524,75 @@ app.get('/', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'tv.html
 app.get('/favicon.ico', (_req, res) => res.status(204).end());
 app.get('/tv', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'tv.html')));
 app.get('/remote', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'remote.html')));
+
+app.get('/api/auth/status', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    required: Boolean(ACCESS_PIN),
+    authenticated: isRequestAuthenticated(req),
+  });
+});
+
+app.post('/api/auth/unlock', (req, res) => {
+  if (!ACCESS_PIN) {
+    return res.json({ ok: true });
+  }
+  const ip = req.socket?.remoteAddress || 'unknown';
+  const now = Date.now();
+  let rec = authAttempts.get(ip);
+  if (rec && now - rec.windowStart > 15 * 60 * 1000) {
+    rec = null;
+    authAttempts.delete(ip);
+  }
+  if (rec && rec.count >= 8) {
+    return res.status(429).json({ ok: false, error: 'Demasiados intentos. Espera 15 minutos.' });
+  }
+
+  const submitted = String(req.body?.pin || '').trim();
+  const valid = submitted.length > 0 && crypto.timingSafeEqual(sha256Buf(submitted), sha256Buf(ACCESS_PIN));
+  if (!valid) {
+    if (!rec) rec = { count: 0, windowStart: now };
+    rec.count += 1;
+    authAttempts.set(ip, rec);
+    return res.status(401).json({ ok: false, error: 'PIN incorrecto.' });
+  }
+
+  authAttempts.delete(ip);
+  const token = createAuthToken();
+  const parts = [
+    `${AUTH_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    'Path=/',
+    `Max-Age=${AUTH_COOKIE_TTL_SEC}`,
+    'HttpOnly',
+    'SameSite=Lax',
+  ];
+  if (useTls) parts.push('Secure');
+  res.setHeader('Set-Cookie', parts.join('; '));
+  return res.json({ ok: true });
+});
+
+app.post('/api/auth/logout', (_req, res) => {
+  const parts = [
+    `${AUTH_COOKIE_NAME}=`,
+    'Path=/',
+    'Max-Age=0',
+    'HttpOnly',
+    'SameSite=Lax',
+  ];
+  if (useTls) parts.push('Secure');
+  res.setHeader('Set-Cookie', parts.join('; '));
+  res.json({ ok: true });
+});
+
+app.use('/api', (req, res, next) => {
+  if (req.path === '/server-info' || req.path.startsWith('/auth/')) {
+    return next();
+  }
+  if (!isRequestAuthenticated(req)) {
+    return res.status(401).json({ error: 'PIN requerido' });
+  }
+  return next();
+});
 
 function getLocalIp() {
   const nets = os.networkInterfaces();
@@ -492,6 +623,9 @@ app.get('/api/server-info', (_req, res) => {
 });
 
 app.post('/api/debrid-config', (req, res) => {
+  if (process.env.ALLOW_DEBRID_CONFIG_API !== 'true') {
+    return res.status(403).json({ error: 'Configuración de Debrid deshabilitada por seguridad.' });
+  }
   const rd = typeof req.body?.realDebridToken === 'string' ? req.body.realDebridToken.trim() : debridConfig.realDebridToken;
   const tb = typeof req.body?.torboxKey === 'string' ? req.body.torboxKey.trim() : debridConfig.torboxKey;
   debridConfig = { realDebridToken: rd, torboxKey: tb };
@@ -2753,6 +2887,10 @@ app.get('/api/search', async (req, res) => {
 });
 
 wss.on('connection', (ws, req) => {
+  if (!isRequestAuthenticated(req)) {
+    ws.close(4401, 'Unauthorized');
+    return;
+  }
   const url = new URL(req.url, `http://${req.headers.host}`);
   const roomId = (url.searchParams.get('room') || '').trim().toUpperCase();
   const role = url.searchParams.get('role');
@@ -2981,8 +3119,9 @@ server.listen(PORT, () => {
   ];
   const selfOrigin = useTls ? `https://butaca7.duckdns.org:${PORT}` : `http://127.0.0.1:${PORT}`;
   const warmAll = async () => {
+    const warmHeaders = ACCESS_PIN ? { Cookie: `${AUTH_COOKIE_NAME}=${encodeURIComponent(createAuthToken())}` } : {};
     for (const qs of warmCats) {
-      try { await fetch(`${selfOrigin}/api/catalog?${qs}&skip=0`); } catch {}
+      try { await fetch(`${selfOrigin}/api/catalog?${qs}&skip=0`, { headers: warmHeaders }); } catch {}
     }
     if (!recentState.seeded) {
       recentState.seeded = true;
