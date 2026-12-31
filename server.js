@@ -533,6 +533,18 @@ app.get('/api/auth/status', (req, res) => {
   });
 });
 
+function setAuthCookie(res, token) {
+  const parts = [
+    `${AUTH_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    'Path=/',
+    `Max-Age=${AUTH_COOKIE_TTL_SEC}`,
+    'HttpOnly',
+    'SameSite=Lax',
+  ];
+  if (useTls) parts.push('Secure');
+  res.setHeader('Set-Cookie', parts.join('; '));
+}
+
 app.post('/api/auth/unlock', (req, res) => {
   if (!ACCESS_PIN) {
     return res.json({ ok: true });
@@ -548,6 +560,16 @@ app.post('/api/auth/unlock', (req, res) => {
     return res.status(429).json({ ok: false, error: 'Demasiados intentos. Espera 15 minutos.' });
   }
 
+  const savedToken = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+  if (savedToken) {
+    if (verifyAuthToken(savedToken)) {
+      authAttempts.delete(ip);
+      setAuthCookie(res, savedToken);
+      return res.json({ ok: true, token: savedToken });
+    }
+    return res.status(401).json({ ok: false, error: 'Sesión expirada.' });
+  }
+
   const submitted = String(req.body?.pin || '').trim();
   const valid = submitted.length > 0 && crypto.timingSafeEqual(sha256Buf(submitted), sha256Buf(ACCESS_PIN));
   if (!valid) {
@@ -559,16 +581,8 @@ app.post('/api/auth/unlock', (req, res) => {
 
   authAttempts.delete(ip);
   const token = createAuthToken();
-  const parts = [
-    `${AUTH_COOKIE_NAME}=${encodeURIComponent(token)}`,
-    'Path=/',
-    `Max-Age=${AUTH_COOKIE_TTL_SEC}`,
-    'HttpOnly',
-    'SameSite=Lax',
-  ];
-  if (useTls) parts.push('Secure');
-  res.setHeader('Set-Cookie', parts.join('; '));
-  return res.json({ ok: true });
+  setAuthCookie(res, token);
+  return res.json({ ok: true, token });
 });
 
 app.post('/api/auth/logout', (_req, res) => {

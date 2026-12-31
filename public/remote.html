@@ -578,7 +578,11 @@
             body: JSON.stringify({ pin: pinVal }),
           });
           const d = await r.json().catch(() => ({}));
-          if (r.ok && d.ok) { startRemote(); return; }
+          if (r.ok && d.ok) {
+            try { if (d.token) localStorage.setItem('b7_auth_token', d.token); } catch {}
+            startRemote();
+            return;
+          }
           pinVal = '';
           renderDots();
           errEl.textContent = d.error || 'PIN incorrecto.';
@@ -604,6 +608,17 @@
       try {
         const st = await (await fetch('/api/auth/status', { cache: 'no-store' })).json();
         if (!st.required || st.authenticated) { startRemote(); return; }
+        let savedTok = '';
+        try { savedTok = localStorage.getItem('b7_auth_token') || ''; } catch {}
+        if (savedTok) {
+          const restoreRes = await fetch('/api/auth/unlock', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: savedTok }),
+          });
+          if (restoreRes.ok) { startRemote(); return; }
+          try { localStorage.removeItem('b7_auth_token'); } catch {}
+        }
       } catch { startRemote(); return; }
       gate.style.display = 'flex';
     }
