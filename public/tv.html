@@ -940,6 +940,7 @@
       </div>
       <nav class="nav-tabs" id="nav-tabs" aria-label="Secciones">
         <button class="nav-tab active" data-tab="all">Inicio</button>
+        <button class="nav-tab" data-tab="recientes">Recién añadidas</button>
         <button class="nav-tab" data-tab="peliculas">Películas</button>
         <button class="nav-tab" data-tab="series">Series</button>
         <button class="nav-tab" data-tab="envivo">En Vivo</button>
@@ -2199,12 +2200,15 @@
         });
       }
 
+      const addedDays = item.addedAt ? Math.max(0, Math.floor((Date.now() - Number(item.addedAt)) / (24 * 3600 * 1000))) : null;
+      const addedLabel = addedDays === 0 ? '✨ Añadida hoy' : (addedDays === 1 ? '✨ Añadida ayer' : (addedDays !== null ? `✨ Añadida hace ${addedDays} días` : ''));
       const tags = document.getElementById('detail-tags');
       tags.innerHTML = `
         <span>${item.year}</span>
         <span>★ ${item.rating}</span>
         ${item.duration ? `<span>${item.duration}</span>` : ''}
         <span>${item.genre}</span>
+        ${addedLabel ? `<span>${addedLabel}</span>` : ''}
       `;
 
       const castEl = document.getElementById('detail-cast');
@@ -2912,6 +2916,7 @@
     }
 
     const CATEGORIES = [
+      { label: 'Recién añadidas', type: 'all', custom: 'recientes', tab: 'recientes' },
       { label: 'Estrenos y Novedades', type: 'movie', custom: 'estrenos', tab: 'peliculas' },
       { label: 'Series en Estreno', type: 'series', custom: 'estrenos', tab: 'series' },
       { label: 'Tendencias en Butaca 7', type: 'movie', genre: '', tab: 'peliculas' },
@@ -2954,6 +2959,19 @@
         const match = tab === 'all' || groups.includes(tab);
         r.style.display = match ? '' : 'none';
       });
+      const existingEmpty = document.getElementById('recientes-empty-msg');
+      const hasRecentRow = Boolean(document.querySelector('.category-row[data-tab-group="recientes"]'));
+      if (tab === 'recientes' && !hasRecentRow) {
+        if (!existingEmpty) {
+          const msg = document.createElement('p');
+          msg.id = 'recientes-empty-msg';
+          msg.style.cssText = 'color:#9aa3b2;font-size:15px;padding:36px 8px;text-align:center;';
+          msg.textContent = 'Aún no hay títulos nuevos en los últimos 7 días. Aquí irán apareciendo automáticamente las películas y series recién agregadas.';
+          document.getElementById('categories-wrap')?.appendChild(msg);
+        }
+      } else if (existingEmpty) {
+        existingEmpty.remove();
+      }
     }
     document.querySelectorAll('#nav-tabs .nav-tab').forEach((btn) => {
       btn.onclick = () => {
@@ -3230,12 +3248,24 @@
           }
 
           const cat = r;
+          const isRecentCat = cat.custom === 'recientes';
+          const localSeen = isRecentCat ? new Set() : null;
           const uniqueItems = cat.items.filter((item) => {
+            if (isRecentCat) {
+              if (localSeen.has(item.id)) return false;
+              localSeen.add(item.id);
+              return true;
+            }
             if (globalSeen.has(item.id)) return false;
             globalSeen.add(item.id);
             return true;
           });
           if (!uniqueItems.length) continue;
+
+          if (isRecentCat) {
+            const emptyMsg = document.getElementById('recientes-empty-msg');
+            if (emptyMsg) emptyMsg.remove();
+          }
 
           let currentSkip = 100;
           let isLoadingMore = false;
@@ -3243,6 +3273,7 @@
           const btnMore = document.createElement('button');
           btnMore.className = 'btn-more';
           btnMore.textContent = '+ Cargar más';
+          if (isRecentCat) btnMore.style.display = 'none';
 
           const { row, carousel } = buildCategoryRow(cat.label, () => loadMore(false), btnMore);
           row.dataset.catIndex = String(cat.catIdx);
@@ -3253,7 +3284,7 @@
           uniqueItems.forEach((item) => carousel.appendChild(createCard(item)));
 
           async function loadMore(advanceView = true) {
-            if (isLoadingMore || currentSkip >= 400) return;
+            if (isRecentCat || isLoadingMore || currentSkip >= 400) return;
             isLoadingMore = true;
             btnMore.textContent = 'Cargando...';
             const prevScrollWidth = carousel.scrollWidth;

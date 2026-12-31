@@ -174,12 +174,20 @@ const rooms = new Map();
 const catalogCache = new Map();
 const titleEsCache = new Map();
 const CATALOG_CACHE_FILE = path.join(__dirname, 'catalog-cache.json');
+const KNOWN_ESTRENOS_FILE = path.join(__dirname, 'known-estrenos.json');
+const RECENT_CATALOG_FILE = path.join(__dirname, 'recent-catalog.json');
+const RECENT_TTL_MS = 7 * 24 * 3600 * 1000;
+const recentState = { seeded: false, knownIds: new Set(), recent: {} };
 
+const initialDiskCatalogIds = new Set();
 try {
   if (fs.existsSync(CATALOG_CACHE_FILE)) {
     const saved = JSON.parse(fs.readFileSync(CATALOG_CACHE_FILE, 'utf8'));
     const now = Date.now();
     for (const [k, v] of Object.entries(saved || {})) {
+      if (v && Array.isArray(v.payload?.items)) {
+        v.payload.items.forEach((it) => { if (it?.id && !it.isLive) initialDiskCatalogIds.add(it.id); });
+      }
       if (v && v.expiresAt > now && v.payload?.items?.length) {
         catalogCache.set(k, v);
       }
@@ -187,6 +195,88 @@ try {
     console.log(`[Butaca 7] Loaded ${catalogCache.size} cached catalog categories from disk`);
   }
 } catch {}
+
+try {
+  if (fs.existsSync(KNOWN_ESTRENOS_FILE)) {
+    const knownEst = JSON.parse(fs.readFileSync(KNOWN_ESTRENOS_FILE, 'utf8'));
+    if (Array.isArray(knownEst)) knownEst.forEach((id) => { if (id) initialDiskCatalogIds.add(id); });
+  }
+} catch {}
+
+function pruneRecentCatalog() {
+  const now = Date.now();
+  let changed = false;
+  for (const [id, entry] of Object.entries(recentState.recent)) {
+    if (!entry || !entry.addedAt || (now - entry.addedAt) > RECENT_TTL_MS || !entry.item) {
+      delete recentState.recent[id];
+      changed = true;
+    }
+  }
+  const entries = Object.entries(recentState.recent);
+  if (entries.length > 60) {
+    entries.sort((a, b) => (b[1]?.addedAt || 0) - (a[1]?.addedAt || 0));
+    recentState.recent = Object.fromEntries(entries.slice(0, 60));
+    changed = true;
+  }
+  return changed;
+}
+
+let recentSaveTimer = null;
+function persistRecentCatalogSoon() {
+  clearTimeout(recentSaveTimer);
+  recentSaveTimer = setTimeout(() => {
+    try {
+      pruneRecentCatalog();
+      const knownList = Array.from(recentState.knownIds);
+      const trimmedKnown = knownList.length > 15000 ? knownList.slice(knownList.length - 15000) : knownList;
+      fs.writeFileSync(RECENT_CATALOG_FILE, JSON.stringify({
+        seeded: recentState.seeded,
+        knownIds: trimmedKnown,
+        recent: recentState.recent,
+      }));
+    } catch {}
+  }, 1200);
+}
+
+try {
+  if (fs.existsSync(RECENT_CATALOG_FILE)) {
+    const savedRecent = JSON.parse(fs.readFileSync(RECENT_CATALOG_FILE, 'utf8'));
+    recentState.seeded = Boolean(savedRecent?.seeded);
+    if (Array.isArray(savedRecent?.knownIds)) {
+      savedRecent.knownIds.forEach((id) => { if (id) recentState.knownIds.add(id); });
+    }
+    if (savedRecent?.recent && typeof savedRecent.recent === 'object') {
+      recentState.recent = savedRecent.recent;
+    }
+    if (pruneRecentCatalog()) persistRecentCatalogSoon();
+  }
+} catch {}
+
+if (!recentState.seeded && initialDiskCatalogIds.size > 0) {
+  initialDiskCatalogIds.forEach((id) => recentState.knownIds.add(id));
+  recentState.seeded = true;
+  persistRecentCatalogSoon();
+}
+
+function recordRecentCatalogItems(items) {
+  if (!Array.isArray(items) || items.length === 0) return;
+  const now = Date.now();
+  let changed = pruneRecentCatalog();
+  for (const item of items) {
+    if (!item || !item.id || item.isLive || BLOCKED_IMDB_IDS.has(item.id)) continue;
+    if (recentState.knownIds.has(item.id)) continue;
+    recentState.knownIds.add(item.id);
+    if (recentState.seeded) {
+      recentState.recent[item.id] = {
+        addedAt: now,
+        notified: false,
+        item: { ...item, addedAt: now },
+      };
+    }
+    changed = true;
+  }
+  if (changed) persistRecentCatalogSoon();
+}
 
 let catalogSaveTimer = null;
 function persistCatalogCacheSoon() {
@@ -882,6 +972,17 @@ app.get('/api/catalog', async (req, res) => {
   const custom = req.query.custom ? String(req.query.custom) : '';
   const skip = Number(req.query.skip || 0);
   const cacheKey = `${type}|${genre}|${custom}|${skip}`;
+
+  if (custom === 'recientes') {
+    if (skip > 0) return res.json({ source: 'recent', items: [] });
+    if (pruneRecentCatalog()) persistRecentCatalogSoon();
+    const recentItems = Object.values(recentState.recent)
+      .filter((entry) => entry && entry.item && (Date.now() - entry.addedAt) <= RECENT_TTL_MS)
+      .sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0))
+      .slice(0, 30)
+      .map((entry) => ({ ...entry.item, addedAt: entry.addedAt }));
+    return res.json({ source: 'recent', items: recentItems });
+  }
 
   const cached = catalogCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
@@ -1615,6 +1716,9 @@ app.get('/api/catalog', async (req, res) => {
       items = items.filter((x) => !x.isLive || !deadLiveChannels.has(x.id));
     }
 
+    if (items.length > 0) {
+      recordRecentCatalogItems(items);
+    }
     const payload = { source: 'cinemeta', items };
     if (items.length > 0) {
       catalogCache.set(cacheKey, { payload, expiresAt: Date.now() + 24 * 3600 * 1000 });
@@ -2797,45 +2901,36 @@ app.get('/api/live-health', (_req, res) => {
   res.json(lastLiveHealth);
 });
 
-const KNOWN_ESTRENOS_FILE = path.join(__dirname, 'known-estrenos.json');
-async function checkNewEstrenosDigest() {
+async function checkNewCatalogDigest() {
   try {
+    if (pruneRecentCatalog()) persistRecentCatalogSoon();
+    const now = Date.now();
+    const unnotified = Object.values(recentState.recent)
+      .filter((entry) => entry && !entry.notified && entry.item && (now - entry.addedAt) <= RECENT_TTL_MS)
+      .sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
+
+    if (!unnotified.length) return;
+
     const tgToken = process.env.TELEGRAM_BOT_TOKEN;
     const tgChat = process.env.TELEGRAM_CHAT_ID;
-    if (!tgToken || !tgChat) return;
-
-    const selfOrigin = useTls ? `https://butaca7.duckdns.org:${PORT}` : `http://127.0.0.1:${PORT}`;
-    const [movR, serR] = await Promise.all([
-      fetch(`${selfOrigin}/api/catalog?type=movie&custom=estrenos&skip=0`).then((r) => r.json()).catch(() => ({ items: [] })),
-      fetch(`${selfOrigin}/api/catalog?type=series&custom=estrenos&skip=0`).then((r) => r.json()).catch(() => ({ items: [] })),
-    ]);
-    const current = [...(movR.items || []), ...(serR.items || [])];
-    if (!current.length) return;
-
-    let knownIds = null;
-    try {
-      knownIds = new Set(JSON.parse(fs.readFileSync(KNOWN_ESTRENOS_FILE, 'utf8')));
-    } catch {}
-
-    const allIds = current.map((x) => x.id);
-    if (!knownIds) {
-      fs.writeFileSync(KNOWN_ESTRENOS_FILE, JSON.stringify(allIds));
-      return;
-    }
-
-    const added = current.filter((x) => !knownIds.has(x.id));
-    if (added.length > 0) {
-      const merged = Array.from(new Set([...knownIds, ...allIds]));
-      fs.writeFileSync(KNOWN_ESTRENOS_FILE, JSON.stringify(merged));
-      const lines = added.slice(0, 15).map((x) => `• ${x.titleEs || x.title} (${x.year || ''})`);
-      const extra = added.length > 15 ? `\n...y ${added.length - 15} más.` : '';
-      const msg = `🎬 Nuevos títulos hoy en Butaca 7 (${added.length}):\n` + lines.join('\n') + extra;
+    if (tgToken && tgChat) {
+      const lines = unnotified.slice(0, 18).map((entry) => {
+        const it = entry.item;
+        const icon = it.type === 'series' ? '📺' : '🎬';
+        const genreTag = it.genre ? ` — ${it.genre}` : '';
+        return `• ${icon} ${it.titleEs || it.title}${it.year ? ` (${it.year})` : ''}${genreTag}`;
+      });
+      const extra = unnotified.length > 18 ? `\n...y ${unnotified.length - 18} más.` : '';
+      const msg = `✨ Nuevos títulos en Butaca 7 (${unnotified.length}) — disponibles 7 días en "Recién añadidas":\n` + lines.join('\n') + extra;
       await fetch(`https://api.telegram.org/bot${tgToken}/sendMessage`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ chat_id: tgChat, text: msg }),
       }).catch(() => {});
     }
+
+    unnotified.forEach((entry) => { entry.notified = true; });
+    persistRecentCatalogSoon();
   } catch {}
 }
 
@@ -2889,13 +2984,17 @@ server.listen(PORT, () => {
     for (const qs of warmCats) {
       try { await fetch(`${selfOrigin}/api/catalog?${qs}&skip=0`); } catch {}
     }
+    if (!recentState.seeded) {
+      recentState.seeded = true;
+      persistRecentCatalogSoon();
+    } else {
+      await checkNewCatalogDigest();
+    }
   };
   setTimeout(warmAll, 3000);
   setInterval(warmAll, 12 * 3600 * 1000);
   setTimeout(checkAllLiveChannels, 60 * 1000);
   setInterval(checkAllLiveChannels, 6 * 3600 * 1000);
-  setTimeout(checkNewEstrenosDigest, 15 * 1000);
-  setInterval(checkNewEstrenosDigest, 24 * 3600 * 1000);
   setTimeout(checkTorboxRenewalAlert, 120 * 1000);
   setInterval(checkTorboxRenewalAlert, 24 * 3600 * 1000);
 });
