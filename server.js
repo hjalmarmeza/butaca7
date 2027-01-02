@@ -180,6 +180,11 @@ const RECENT_CATALOG_FILE = path.join(__dirname, 'recent-catalog.json');
 const RECENT_TTL_MS = 7 * 24 * 3600 * 1000;
 const recentState = { seeded: false, knownIds: new Set(), recent: {} };
 
+const CATALOG_TTL_MS = 24 * 3600 * 1000;
+const CATALOG_STALE_KEEP_MS = 7 * 24 * 3600 * 1000;
+const catalogRefreshing = new Set();
+const catalogInFlight = new Map();
+
 const initialDiskCatalogIds = new Set();
 try {
   if (fs.existsSync(CATALOG_CACHE_FILE)) {
@@ -189,7 +194,7 @@ try {
       if (v && Array.isArray(v.payload?.items)) {
         v.payload.items.forEach((it) => { if (it?.id && !it.isLive) initialDiskCatalogIds.add(it.id); });
       }
-      if (v && v.expiresAt > now && v.payload?.items?.length) {
+      if (v && v.payload?.items?.length && (now - v.expiresAt) < CATALOG_STALE_KEEP_MS) {
         catalogCache.set(k, v);
       }
     }
@@ -259,6 +264,8 @@ if (!recentState.seeded && initialDiskCatalogIds.size > 0) {
   persistRecentCatalogSoon();
 }
 
+const BLOCKED_IMDB_IDS = new Set(['tt34491649']); // Mis-indexed wrong movie in Torrentio
+
 function recordRecentCatalogItems(items) {
   if (!Array.isArray(items) || items.length === 0) return;
   const now = Date.now();
@@ -287,7 +294,7 @@ function persistCatalogCacheSoon() {
       const obj = {};
       const now = Date.now();
       for (const [k, v] of catalogCache.entries()) {
-        if (v && v.expiresAt > now) obj[k] = v;
+        if (v && v.payload?.items?.length && (now - v.expiresAt) < CATALOG_STALE_KEEP_MS) obj[k] = v;
       }
       fs.writeFileSync(CATALOG_CACHE_FILE, JSON.stringify(obj));
     } catch {}
@@ -1119,6 +1126,7 @@ app.get('/api/catalog', async (req, res) => {
   const type = req.query.type === 'series' ? 'series' : 'movie';
   const custom = req.query.custom ? String(req.query.custom) : '';
   const skip = Number(req.query.skip || 0);
+  const forceRefresh = req.query.refresh === '1';
   const cacheKey = `${type}|${genre}|${custom}|${skip}`;
 
   if (custom === 'recientes') {
@@ -1133,11 +1141,31 @@ app.get('/api/catalog', async (req, res) => {
   }
 
   const cached = catalogCache.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now()) {
+  if (!forceRefresh && cached && cached.payload?.items?.length) {
+    if (cached.expiresAt <= Date.now() && !catalogRefreshing.has(cacheKey)) {
+      catalogRefreshing.add(cacheKey);
+      const selfOrigin = useTls ? `https://butaca7.duckdns.org:${PORT}` : `http://127.0.0.1:${PORT}`;
+      const qs = new URLSearchParams({ type, skip: String(skip), refresh: '1' });
+      if (genre) qs.set('genre', genre);
+      if (custom) qs.set('custom', custom);
+      const headers = ACCESS_PIN ? { Cookie: `${AUTH_COOKIE_NAME}=${encodeURIComponent(createAuthToken())}` } : {};
+      fetch(`${selfOrigin}/api/catalog?${qs.toString()}`, { headers })
+        .catch(() => {})
+        .finally(() => catalogRefreshing.delete(cacheKey));
+    }
     return res.json(cached.payload);
   }
 
-  try {
+  if (catalogInFlight.has(cacheKey)) {
+    try {
+      const payload = await catalogInFlight.get(cacheKey);
+      return res.json(payload);
+    } catch {
+      return res.json(cached?.payload || { source: 'error', items: [] });
+    }
+  }
+
+  const buildPromise = (async () => {
     let items = [];
 
     if (custom === 'estrenos') {
@@ -1850,7 +1878,6 @@ app.get('/api/catalog', async (req, res) => {
       }
     }
 
-    const BLOCKED_IMDB_IDS = new Set(['tt34491649']); // Mis-indexed wrong movie in Torrentio
     items = items.filter((x) => !BLOCKED_IMDB_IDS.has(x.id));
 
     // Keep only titles with verified Spanish audio OR English + Spanish subtitles (cached 24h on Oracle)
@@ -1869,13 +1896,21 @@ app.get('/api/catalog', async (req, res) => {
     }
     const payload = { source: 'cinemeta', items };
     if (items.length > 0) {
-      catalogCache.set(cacheKey, { payload, expiresAt: Date.now() + 24 * 3600 * 1000 });
+      catalogCache.set(cacheKey, { payload, expiresAt: Date.now() + CATALOG_TTL_MS });
       persistCatalogCacheSoon();
     }
+    return payload;
+  })();
+
+  catalogInFlight.set(cacheKey, buildPromise);
+  try {
+    const payload = await buildPromise;
     return res.json(payload);
   } catch (err) {
     console.error('Cinemeta error:', err.message);
-    return res.json({ source: 'error', items: [] });
+    return res.json(cached?.payload || { source: 'error', items: [] });
+  } finally {
+    catalogInFlight.delete(cacheKey);
   }
 });
 
@@ -3134,9 +3169,14 @@ server.listen(PORT, () => {
   const selfOrigin = useTls ? `https://butaca7.duckdns.org:${PORT}` : `http://127.0.0.1:${PORT}`;
   const warmAll = async () => {
     const warmHeaders = ACCESS_PIN ? { Cookie: `${AUTH_COOKIE_NAME}=${encodeURIComponent(createAuthToken())}` } : {};
-    for (const qs of warmCats) {
-      try { await fetch(`${selfOrigin}/api/catalog?${qs}&skip=0`, { headers: warmHeaders }); } catch {}
-    }
+    await mapWithConcurrency(warmCats, 3, async (qs) => {
+      const p = new URLSearchParams(qs);
+      const ck = `${p.get('type') === 'series' ? 'series' : 'movie'}|${p.get('genre') || ''}|${p.get('custom') || ''}|0`;
+      const existing = catalogCache.get(ck);
+      const needsRefresh = !existing || (existing.expiresAt - Date.now() < 13 * 3600 * 1000);
+      if (!needsRefresh) return;
+      try { await fetch(`${selfOrigin}/api/catalog?${qs}&skip=0&refresh=1`, { headers: warmHeaders }); } catch {}
+    });
     if (!recentState.seeded) {
       recentState.seeded = true;
       persistRecentCatalogSoon();
@@ -3144,7 +3184,7 @@ server.listen(PORT, () => {
       await checkNewCatalogDigest();
     }
   };
-  setTimeout(warmAll, 3000);
+  setTimeout(warmAll, 1500);
   setInterval(warmAll, 12 * 3600 * 1000);
   setTimeout(checkAllLiveChannels, 60 * 1000);
   setInterval(checkAllLiveChannels, 6 * 3600 * 1000);
